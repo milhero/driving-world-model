@@ -1,10 +1,11 @@
+import hashlib
 import json
 
 import numpy as np
 import pytest
 
 from dwm.bench import baselines
-from dwm.bench.baselines import copy_last_frame
+from dwm.bench.baselines import copy_last_frame, mean_frame, train_mean_frame
 from dwm.bench.metrics import psnr, psnr_per_image
 from dwm.data import build, guard
 from dwm.runs import read_run_record
@@ -193,3 +194,90 @@ def test_command_line_writes_a_run_record(tiny_dataset, summary, tmp_path, capsy
     ]
     assert set(record["metrics"]) == {"1", "5"} and record["metrics"]["1"]["n"] == 48
     assert str(path) in capsys.readouterr().out
+
+
+def _all_images(data, split):
+    files = sorted((data / split).glob("shard-*.npz"))
+    return np.concatenate([np.load(p)["images"] for p in files])
+
+
+def test_train_mean_frame_is_the_rounded_mean_of_every_training_frame(tiny_dataset):
+    frames = _all_images(tiny_dataset, "train").reshape(-1, 64, 96, 3).astype(np.int64)
+    frame = train_mean_frame(tiny_dataset)
+    assert frame.dtype == np.uint8 and frame.shape == (64, 96, 3)
+    count = len(frames)
+    assert count == 4 * 13
+    assert (frame == (2 * frames.sum(axis=0) + count) // (2 * count)).all()  # halves go up
+
+
+def test_mean_frame_is_scored_on_the_pairs_of_copy_last_frame(tiny_dataset):
+    def stand_still(arrays):
+        arrays["images"][0, :] = arrays["images"][0, 0]  # the first episode never moves
+
+    rewrite_shard(tiny_dataset, "val", "shard-00000.npz", stand_still)
+    copy = copy_last_frame(tiny_dataset, "val", horizons=(1, 5))
+    mean = mean_frame(tiny_dataset, "val", horizons=(1, 5))
+    images = _all_images(tiny_dataset, "val")
+    frame = train_mean_frame(tiny_dataset)
+    for h in (1, 5):
+        assert set(mean[h]) == set(copy[h])
+        for key in ("n", "n_changed", "identical_share"):
+            assert mean[h][key] == copy[h][key]
+        for group in ("by_driver", "by_range"):
+            assert {k: v["n_changed"] for k, v in mean[h][group].items()} == {
+                k: v["n_changed"] for k, v in copy[h][group].items()
+            }
+        # The prediction for every pair is the mean frame, whatever the frame before.
+        target = images[:, h:]
+        direct = psnr_per_image(np.broadcast_to(frame, target.shape), target)
+        assert mean[h]["psnr_mean"] == pytest.approx(direct.mean())
+        assert mean[h]["psnr_mean_changed"] == pytest.approx(direct[1:].mean())
+        assert mean[h]["n_changed"] == mean[h]["n"] * 3 // 4
+
+
+def test_command_line_runs_the_mean_frame_baseline(tiny_dataset, summary, tmp_path, capsys):
+    out = tmp_path / "results"
+    args = ["--data", str(tiny_dataset), "--split", "val", "--out", str(out)]
+    args += ["--summary", str(summary), "--horizons", "1", "5", "--baseline", "mean-frame"]
+    assert baselines.main(args) == 0
+    assert not list(out.glob("baseline-copy-last-frame-*.json"))
+    (path,) = out.glob("baseline-mean-frame-*.json")
+    record = read_run_record(path)
+    assert record["kind"] == "baseline-mean-frame"
+    assert record["data_manifest_sha256"] == build.file_sha256(
+        tiny_dataset / "val" / "manifest.json"
+    )
+    config = record["config"]
+    assert config["split"] == "val" and config["horizons"] == [1, 5]
+    assert config["train_manifest_sha256"] == build.file_sha256(
+        tiny_dataset / "train" / "manifest.json"
+    )
+    frame = train_mean_frame(tiny_dataset)
+    assert config["mean_frame_sha256"] == hashlib.sha256(frame.tobytes()).hexdigest()
+    want = mean_frame(tiny_dataset, "val", horizons=(1, 5))
+    assert record["metrics"]["5"]["psnr_mean_changed"] == pytest.approx(
+        want[5]["psnr_mean_changed"]
+    )
+    assert "mean frame" in capsys.readouterr().out
+
+
+def test_mean_frame_needs_a_guard_summary_that_covers_the_training_data(
+    tiny_dataset, summary, tmp_path, capsys
+):
+    out = tmp_path / "results"
+    args = ["--data", str(tiny_dataset), "--split", "val", "--out", str(out)]
+    args += ["--summary", str(summary), "--horizons", "1"]
+    manifest = tiny_dataset / "train" / "manifest.json"
+    content = json.loads(manifest.read_text())
+    content["numpy"] = "0.0"
+    manifest.write_text(json.dumps(content))
+    assert baselines.main([*args, "--baseline", "mean-frame"]) == 1
+    assert "not the data" in capsys.readouterr().err
+    assert not out.exists()
+    assert baselines.main(args) == 0  # copy-last-frame does not read the training data
+
+
+def test_command_line_refuses_an_unknown_baseline(tiny_dataset, summary, tmp_path):
+    args = ["--data", str(tiny_dataset), "--split", "val", "--out", str(tmp_path / "r")]
+    with pytest.raises(SystemExit):
+        baselines.main([*args, "--summary", str(summary), "--baseline", "zero"])

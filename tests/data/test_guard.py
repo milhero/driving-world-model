@@ -1,5 +1,8 @@
+import hashlib
 import json
+import platform
 import shutil
+from datetime import datetime
 
 import numpy as np
 import pytest
@@ -60,6 +63,9 @@ def test_summary_describes_each_part(data):
         assert part["built"]["commits"] == ["c" * 40] and part["built"]["clean"] is True
         manifest = data / name / "manifest.json"
         assert part["manifest_sha256"] == build.file_sha256(manifest)
+        base = splits.SPLITS[name].seed_base
+        assert base <= part["track_seed_smallest"] < part["track_seed_largest"] < base + 2
+        assert part["shards"] == 2
         assert part["sim_version_hash"] == build.sim_version_hash()
     json.dumps(s)  # plain data
 
@@ -73,7 +79,7 @@ def test_flipped_byte_is_found(data):
     assert not r.ok and any("G4" in f for f in r.findings)
 
 
-def test_missing_shard_is_found(data):  # review focus 4
+def test_missing_shard_is_found(data):
     (data / "val" / "shard-00001.npz").unlink()
     assert any("G4" in f for f in run_guard(data).findings)
 
@@ -337,11 +343,60 @@ def test_data_from_other_code_than_the_checker_is_noted(data, monkeypatch):
     assert r.ok and any("other code" in n for n in r.notes)
 
 
+def test_summary_identifies_the_content_of_each_part(data):
+    # The checksum of a manifest changes with the platform and the time of a build.
+    # The checksum of the content must not, and it must change with the content.
+    before = run_guard(data).summary["val"]
+    entries = json.loads((data / "val" / "manifest.json").read_text())["shards"]
+    joined = "".join(f"{e['name']} {e['content_sha256']}" + chr(10) for e in entries)
+    assert before["content_sha256"] == hashlib.sha256(joined.encode()).hexdigest()
+
+    def other_machine(manifest):
+        manifest["numpy"] = "0.0"
+        for entry in manifest["shards"]:
+            entry["sha256"] = build.file_sha256(data / "val" / entry["name"])
+            entry["built"]["platform"] = "elsewhere"
+
+    edit_manifest(data, "val", other_machine)
+    moved = run_guard(data).summary["val"]
+    assert moved["manifest_sha256"] != before["manifest_sha256"]
+    assert moved["content_sha256"] == before["content_sha256"]
+
+    def one_bit(arrays):
+        arrays["images"][1, 3, 0, 0, 0] ^= 1
+
+    rewrite(data, "val", "shard-00001.npz", one_bit)
+    assert run_guard(data).summary["val"]["content_sha256"] != before["content_sha256"]
+
+
+def test_summary_gives_the_takeover_share_of_each_kind_of_driver(data):
+    part = run_guard(data).summary["train"]
+    shares = part["takeover_share_by_driver"]
+    assert set(shares) == set(splits.DRIVER_MIX)
+    files = sorted((data / "train").glob("shard-*.npz"))
+    kinds = np.concatenate([np.load(p)["driver_kind"] for p in files])
+    takeover = np.concatenate([np.load(p)["takeover"] for p in files])
+    for kind, share in shares.items():
+        mine = takeover[kinds == kind]
+        assert share == (pytest.approx(mine.mean()) if mine.size else None)
+    counts = {kind: int((kinds == kind).sum()) for kind in shares}
+    weighted = sum(shares[kind] * n for kind, n in counts.items() if n) / len(kinds)
+    assert weighted == pytest.approx(part["takeover_share"])
+
+
 def test_command_line_reports_and_writes_the_summary(data, tmp_path, capsys):
     out = tmp_path / "cards" / "summary.json"
     assert guard.main(["--data", str(data), "--summary", str(out)]) == 0
     written = json.loads(out.read_text())
     assert written["ok"] is True and set(written["splits"]) == set(splits.SPLITS)
+    # The summary says which code checked the data, where and when.
+    checked = written["checked"]
+    assert set(checked) == {
+        "created_utc", "git_commit", "git_dirty", "platform", "python", "numpy",
+    }
+    assert checked["platform"] == platform.platform()
+    assert checked["python"] == platform.python_version() and checked["numpy"] == np.__version__
+    assert datetime.strptime(checked["created_utc"], "%Y-%m-%dT%H:%M:%SZ").year >= 2026
     (data / "val" / "shard-00001.npz").unlink()
     assert guard.main(["--data", str(data)]) == 1
     assert "G4" in capsys.readouterr().out

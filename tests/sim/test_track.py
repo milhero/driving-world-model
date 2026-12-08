@@ -91,7 +91,7 @@ def test_projection_is_continuous_along_a_straight_walk():
         assert np.abs(np.diff(ss) - 0.01).max() < 0.002 and np.abs(np.diff(dd)).max() < 0.002
 
 
-def test_seam_is_continuous():  # review focus 1
+def test_seam_is_continuous():
     t = cached(5, KNOWN)
     before = project(t, np.array([pose_at(t, t.length - 0.1)[:2]]))[1][0]
     after = project(t, np.array([pose_at(t, 0.1)[:2]]))[1][0]
@@ -102,7 +102,7 @@ def test_seam_is_continuous():  # review focus 1
     assert math.hypot(x1 - x0, y1 - y0) < 1e-4 and abs(math.remainder(h1 - h0, math.tau)) < 1e-4
 
 
-def test_far_point_is_not_on_track():  # review focus 2
+def test_far_point_is_not_on_track():
     t = cached(5, KNOWN)
     far = t.points.max(axis=0) + 500.0
     d, s, ok = project(t, np.array([far, [1e9, -1e9], [np.nan, 0.0], [np.inf, 0.0]]))
@@ -116,7 +116,7 @@ def test_left_of_the_track_is_positive():
     assert project(t, left)[0][0] == pytest.approx(2.0, abs=0.01)
 
 
-def test_impossible_request_raises():  # review focus 5
+def test_impossible_request_raises():
     with pytest.raises(TrackGenerationError):
         generate_track(1, (0.5, 0.6))
 

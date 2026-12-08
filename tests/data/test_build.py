@@ -48,7 +48,7 @@ def test_rebuild_is_identical(tmp_path, monkeypatch):
     ).read_bytes()
 
 
-def test_interrupted_build_resumes(tmp_path, monkeypatch):  # review focus 4
+def test_interrupted_build_resumes(tmp_path, monkeypatch):
     tiny(tmp_path, monkeypatch)
     d = tmp_path / "val"
     (d / "manifest.json").rename(d / "manifest.partial.json")

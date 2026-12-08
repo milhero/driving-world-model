@@ -1,8 +1,9 @@
 # Writing rules
 
 These rules apply to everything in this repository: code comments, commit
-messages, the README, the experiment log and the report. They are checked on
-every push by `tools/style_check.py`.
+messages, the README, the experiment log and the report. The files are
+checked on every push by `tools/style_check.py`. Commit messages follow the
+same rules and are not checked by a tool.
 
 ## Voice
 
@@ -39,7 +40,7 @@ test data that has to contain a forbidden character or phrase, not for prose.
 
 | Term | Meaning in this project |
 |---|---|
-| simulator | The hand-written driving world. It is the ground truth. |
+| simulator | The driving world whose rules are programmed, not learned. It is the ground truth. |
 | world model | The learned model that predicts the next driver view from past views and commands. |
 | tokenizer | The part that compresses an image into a small continuous latent and reconstructs it. |
 | dynamics | The part that predicts the next latent from past latents and commands. |
@@ -49,3 +50,4 @@ test data that has to contain a forbidden character or phrase, not for prose.
 | dream | A rollout produced by the world model instead of the simulator. |
 | command | One pair of steering and throttle values, each between -1 and 1. |
 | split | One of the four parts of the dataset: train, val, test_known, test_novel. |
+| stage | One part of the work with its own checks. Stage 1 is the simulator, its browser port, dataset v1 and the baselines. |

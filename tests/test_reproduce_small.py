@@ -1,4 +1,8 @@
-from dwm.data import build
+import json
+
+import pytest
+
+from dwm.data import build, splits
 from tools import reproduce_small
 
 
@@ -27,3 +31,81 @@ def test_small_run_fails_when_the_guard_finds_something(shrunk_constants, monkey
     monkeypatch.setattr(reproduce_small, "run_guard", spoiled)
     assert reproduce_small.main(["--episodes", "2"]) == 1
     assert "G4" in capsys.readouterr().out
+
+
+@pytest.fixture
+def expected(shrunk_constants, tmp_path, capsys):
+    """Expected values written by a small run of two episodes, and the arguments to compare."""
+    path = tmp_path / "expected.json"
+    args = ["--episodes", "2", "--expected", str(path)]
+    assert reproduce_small.main([*args, "--write-expected"]) == 0
+    assert "written" in capsys.readouterr().out
+    return path, args
+
+
+def test_small_run_agrees_with_the_values_it_wrote(expected, capsys):
+    path, args = expected
+    stored = json.loads(path.read_text())
+    assert stored["episodes"] == 2 and stored["episode_steps"] == 12
+    assert stored["sim_version_hash"] == build.sim_version_hash()
+    assert set(stored["splits"]) == set(splits.SPLITS)
+    assert set(stored["val"]) == {"1", "2", "5", "10"}
+    assert set(stored["val"]["5"]) == {"copy_last_frame", "mean_frame", "n_changed"}
+    assert reproduce_small.main(args) == 0
+    assert "agrees with the expected values" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda stored: stored["val"]["5"].update(
+            copy_last_frame=stored["val"]["5"]["copy_last_frame"] + 0.05
+        ),
+        lambda stored: stored["val"]["1"].update(
+            mean_frame=stored["val"]["1"]["mean_frame"] - 0.05
+        ),
+        lambda stored: stored["val"]["2"].update(n_changed=stored["val"]["2"]["n_changed"] + 1),
+        lambda stored: stored["splits"]["train"].update(
+            speed_mean=stored["splits"]["train"]["speed_mean"] + 0.1
+        ),
+        lambda stored: stored["splits"]["test_novel"].update(frames=1),
+    ],
+)
+def test_small_run_fails_on_a_value_that_differs(expected, capsys, change):
+    path, args = expected
+    stored = json.loads(path.read_text())
+    change(stored)
+    path.write_text(json.dumps(stored))
+    assert reproduce_small.main(args) == 1
+    assert "differs from the expected value" in capsys.readouterr().out
+
+
+def test_small_run_accepts_differences_of_the_last_digit(expected, capsys):
+    path, args = expected
+    stored = json.loads(path.read_text())
+    stored["val"]["5"]["copy_last_frame"] += 0.5 * reproduce_small.TOLERANCE_DB
+    stored["splits"]["train"]["speed_mean"] += 0.5 * reproduce_small.TOLERANCE_SPEED
+    path.write_text(json.dumps(stored))
+    assert reproduce_small.main(args) == 0
+
+
+def test_small_run_fails_when_the_expected_values_belong_to_other_code(expected, capsys):
+    path, args = expected
+    stored = json.loads(path.read_text())
+    stored["sim_version_hash"] = "0" * 64
+    path.write_text(json.dumps(stored))
+    assert reproduce_small.main(args) == 1
+    assert "other code" in capsys.readouterr().out
+
+
+def test_small_run_says_when_it_compares_nothing(expected, capsys):
+    path, _ = expected
+    assert reproduce_small.main(["--episodes", "3", "--expected", str(path)]) == 0
+    assert "nothing is compared" in capsys.readouterr().out
+
+
+def test_stored_expected_values_belong_to_this_code_and_the_default_run():
+    stored = json.loads(reproduce_small.EXPECTED.read_text())
+    assert stored["sim_version_hash"] == build.sim_version_hash()
+    assert stored["episodes"] == reproduce_small.DEFAULT_EPISODES
+    assert stored["episode_steps"] == splits.EPISODE_STEPS

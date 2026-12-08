@@ -62,7 +62,7 @@ def test_road_edge_is_left_and_right_of_the_car():
     assert green[:15].all() and green[-15:].all() and not green[36:60].any()
 
 
-def test_far_from_track_shows_only_sky_and_grass():  # review focus 2
+def test_far_from_track_shows_only_sky_and_grass():
     far = T.points.max(axis=0) + 500.0
     img = render(T, VehicleState(far[0], far[1], 0.3, 0.0, 0.0))
     assert not is_line(img).any()

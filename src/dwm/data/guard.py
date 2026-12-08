@@ -38,14 +38,26 @@ second time on the same kind of machine and comparing ``content_sha256`` checks
 all of them.
 
 The summary holds, for every part, the numbers that the data card refers to.
+Two checksums identify a part. ``manifest_sha256`` is the checksum of the
+manifest file, which also names the commit, the platform and the Python
+version of the build. ``content_sha256`` covers the stored arrays only: it is
+the SHA-256 of one line per shard, the name of the shard and the
+``content_sha256`` of its arrays, separated by a space and ended by a line
+feed. Two builds with the same content have the same ``content_sha256``,
+whatever their manifests say about where they were built. Under ``checked``
+the summary names the commit, the platform and the time of the guard run
+itself.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
+import platform
 import zipfile
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
@@ -93,6 +105,8 @@ class _PartStats:
         self.novel_frames = self.novel_episodes = 0
         self.speed_sum = 0.0
         self.kinds: dict[str, int] = {}
+        self.kind_steps: dict[str, int] = {}
+        self.kind_takeover: dict[str, int] = {}
         self.seeds: set[int] = set()
 
     def add(self, arrays: dict) -> None:
@@ -107,8 +121,10 @@ class _PartStats:
         self.novel_frames += int(tight.sum())
         self.novel_episodes += int(tight.any(axis=1).sum())
         self.speed_sum += float(states[..., 3].sum(dtype=np.float64))
-        for kind in arrays["driver_kind"].tolist():
+        for kind, taken in zip(arrays["driver_kind"].tolist(), arrays["takeover"], strict=True):
             self.kinds[kind] = self.kinds.get(kind, 0) + 1
+            self.kind_steps[kind] = self.kind_steps.get(kind, 0) + taken.size
+            self.kind_takeover[kind] = self.kind_takeover.get(kind, 0) + int(taken.sum())
         self.seeds.update(int(seed) for seed in arrays["track_seed"])
 
 
@@ -220,6 +236,16 @@ def _check_shard(split, spec, folder, entry, first, findings, stats) -> None:
                 f"(first difference: {differs})"
             )
             break  # one finding per shard is enough to reject it
+
+
+def part_content_sha256(shards: list[dict]) -> str:
+    """One checksum for the stored arrays of a part, from the entries of its manifest.
+
+    The guard has compared the ``content_sha256`` of every entry with the
+    arrays of its file before this value is used.
+    """
+    lines = "".join(f"{entry['name']} {entry.get('content_sha256')}\n" for entry in shards)
+    return hashlib.sha256(lines.encode("utf-8")).hexdigest()
 
 
 def _check_part(split, spec, folder, manifest_path, findings, notes, allow) -> dict | None:
@@ -340,6 +366,13 @@ def _check_part(split, spec, folder, manifest_path, findings, notes, allow) -> d
         },
         "off_road_share": _share(stats.off_road, stats.frames),
         "takeover_share": _share(stats.takeover, stats.steps),
+        # Of the steps of the episodes of each kind of driver. None without such an episode.
+        "takeover_share_by_driver": {
+            kind: _share(stats.kind_takeover[kind], stats.kind_steps[kind])
+            if stats.kind_steps.get(kind)
+            else None
+            for kind in splits.DRIVER_MIX
+        },
         "invalid_share": _share(stats.invalid, stats.frames),
         "speed_mean": _share(stats.speed_sum, stats.frames),
         # Frames on a stretch whose radius is below the range of the known parts.
@@ -350,7 +383,11 @@ def _check_part(split, spec, folder, manifest_path, findings, notes, allow) -> d
         "track_length_shortest": round(min(lengths), 1) if lengths else None,
         "track_length_mean": round(sum(lengths) / len(lengths), 1) if lengths else None,
         "track_length_longest": round(max(lengths), 1) if lengths else None,
+        "track_seed_smallest": min(stats.seeds) if stats.seeds else None,
+        "track_seed_largest": max(stats.seeds) if stats.seeds else None,
+        "shards": len(shards),
         "manifest_sha256": build.file_sha256(manifest_path),
+        "content_sha256": part_content_sha256(shards),
         "sim_version_hash": version_hash,
         "dataset_version": manifest.get("dataset_version"),
         "built": {
@@ -427,7 +464,16 @@ def main(argv: list[str] | None = None) -> int:
     print("guard passed" if report.ok else f"guard failed with {len(report.findings)} finding(s)")
     if args.summary is not None:
         args.summary.parent.mkdir(parents=True, exist_ok=True)
+        state = build.source_state()
         content = {
+            "checked": {
+                "created_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "git_commit": state["commit"],
+                "git_dirty": state["dirty"],
+                "platform": platform.platform(),
+                "python": platform.python_version(),
+                "numpy": np.__version__,
+            },
             "ok": report.ok,
             "findings": report.findings,
             "notes": report.notes,

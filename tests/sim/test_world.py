@@ -35,7 +35,7 @@ def test_one_step_is_a_tenth_of_a_second():
     assert w.step(0.0, 0.0).s - o.s == pytest.approx(1.0, abs=0.02)
 
 
-def test_progress_is_continuous_over_more_than_a_lap():  # review focus 1
+def test_progress_is_continuous_over_more_than_a_lap():
     w = World(T, render_images=False)
     o = w.reset(T.length - 30.0, speed=8.0)
     assert o.image is None

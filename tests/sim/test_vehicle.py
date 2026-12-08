@@ -35,7 +35,7 @@ def test_positive_steer_turns_left():
     assert s.heading > 0.0 and s.y > 0.0
 
 
-def test_commands_are_clipped_and_nan_raises():  # review focus 3
+def test_commands_are_clipped_and_nan_raises():
     assert step(S0, 5.0, 9.0, P, DT) == step(S0, 1.0, 1.0, P, DT)
     assert step(S0, -5.0, -9.0, P, DT) == step(S0, -1.0, -1.0, P, DT)
     assert step(S0, math.inf, -math.inf, P, DT) == step(S0, 1.0, -1.0, P, DT)

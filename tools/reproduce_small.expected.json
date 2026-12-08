@@ -1,0 +1,63 @@
+{
+  "episode_steps": 200,
+  "episodes": 8,
+  "sim_version_hash": "9131afda74a8eedec35706e823da67bdd2abb79db89f729fcdf03926bd2ae964",
+  "splits": {
+    "test_known": {
+      "frames": 1608,
+      "off_road_share": 0.200871,
+      "speed_mean": 10.81258,
+      "takeover_share": 0.1825
+    },
+    "test_novel": {
+      "frames": 1608,
+      "off_road_share": 0.055348,
+      "speed_mean": 9.22526,
+      "takeover_share": 0.055625
+    },
+    "train": {
+      "frames": 1608,
+      "off_road_share": 0.075249,
+      "speed_mean": 12.106244,
+      "takeover_share": 0.046875
+    },
+    "val": {
+      "frames": 1608,
+      "off_road_share": 0.080224,
+      "speed_mean": 11.704177,
+      "takeover_share": 0.07125
+    }
+  },
+  "val": {
+    "1": {
+      "copy_last_frame": 29.638782678610323,
+      "mean_frame": 24.221521902142396,
+      "n_changed": 1600
+    },
+    "10": {
+      "copy_last_frame": 22.727162384047872,
+      "mean_frame": 24.23320490548334,
+      "n_changed": 1528
+    },
+    "2": {
+      "copy_last_frame": 26.007533477553267,
+      "mean_frame": 24.222812466464013,
+      "n_changed": 1592
+    },
+    "20": {
+      "copy_last_frame": 21.976320224934558,
+      "mean_frame": 24.2599075283079,
+      "n_changed": 1448
+    },
+    "5": {
+      "copy_last_frame": 23.20986220248731,
+      "mean_frame": 24.223642289970105,
+      "n_changed": 1568
+    },
+    "50": {
+      "copy_last_frame": 21.870829958222956,
+      "mean_frame": 24.254090155450978,
+      "n_changed": 1208
+    }
+  }
+}
