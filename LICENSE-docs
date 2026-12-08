@@ -1,0 +1,13 @@
+Documentation, reports, figures and datasets in this repository are licensed
+under the Creative Commons Attribution 4.0 International License (CC BY 4.0).
+
+Copyright (c) 2026 Milan Ronnenberg
+
+This covers the Markdown documents (including the experiment log under
+docs/), the files under data_cards/ and results/, and any dataset built with
+the code in this repository.
+
+Full license text: https://creativecommons.org/licenses/by/4.0/legalcode
+Summary:           https://creativecommons.org/licenses/by/4.0/
+
+Source code is licensed separately under the MIT License, see LICENSE.
