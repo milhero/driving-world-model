@@ -6,6 +6,7 @@ so these tests also say that the files still describe the reference.
 
 import base64
 import json
+import math
 
 import numpy as np
 import pytest
@@ -28,6 +29,79 @@ def run(request):
     stored = load(f"rollout-{request.param}.json")
     track = track_from_json(load(stored["track"]))
     return request.param, stored, track, golden.golden_rollout(track, stored["commands"])
+
+
+@pytest.fixture(scope="module")
+def manoeuvre():
+    """The manoeuvre rollout: the stored record, its track and a fresh replay."""
+    stored = load("rollout-manoeuvre.json")
+    track = track_from_json(load(stored["track"]))
+    return stored, track, golden.golden_rollout(track, stored["commands"], stored["start"])
+
+
+def images_of(record):
+    shape = tuple(record["image_shape"])
+    return {
+        step: np.frombuffer(base64.b64decode(data), dtype=np.uint8).reshape(shape).astype(int)
+        for step, data in record["images"].items()
+    }
+
+
+def test_manoeuvre_is_reproduced(manoeuvre):
+    stored, _, replay = manoeuvre
+    want, got = np.array(stored["states"]), np.array(replay["states"])
+    assert want.shape == (golden.MANOEUVRE_STEPS + 1, len(stored["state_columns"]))
+    assert np.abs(got - want).max() <= golden.STATE_TOLERANCE
+    assert replay["off_road"] == stored["off_road"] and replay["valid"] == stored["valid"]
+    fresh = images_of(replay)
+    assert len(fresh) >= 8
+    for step, want_image in images_of(stored).items():
+        off = np.abs(fresh[step] - want_image).max(axis=-1)
+        assert int((off > golden.PIXEL_STEP).sum()) <= golden.PIXELS_ALLOWED, step
+        assert np.mean(off > 0) <= golden.PIXELS_TOUCHED_SHARE, step
+
+
+def test_manoeuvre_covers_what_the_other_rollouts_leave_out(manoeuvre):
+    stored, track, _ = manoeuvre
+    vehicle = SimConfig().vehicle
+    states, commands = np.array(stored["states"]), np.array(stored["commands"])
+    speed, s, d, heading_error = states[:, 3], states[:, 5], states[:, 6], states[:, 7]
+    start = stored["start"]
+    assert stored["track"] == "track-known.json"
+    assert start["s"] < 0.0 and s.max() < 0.0  # the distance is negative throughout
+    assert s.min() < s[0] - 50.0  # the vehicle drives against the track
+    # The start is faster than the vehicle can go and turned by more than half a turn.
+    assert start["speed"] > vehicle.max_speed and speed[0] == vehicle.max_speed
+    assert abs(start["heading_error"]) > math.pi and abs(heading_error[0]) <= math.pi
+    assert int(((speed[1:] == vehicle.max_speed) & (commands[:, 1] > 0.0)).sum()) >= 10
+    assert int(((speed[1:] == 0.0) & (commands[:, 1] < 0.0)).sum()) >= 5  # braking while standing
+    assert np.abs(np.diff(heading_error)).max() > 6.0  # the heading error passes the fold
+    assert d[0] > 0.0 and d.max() > track.params.half_width + 3.0  # beyond the left edge
+    assert all(stored["valid"]) and any(stored["off_road"]) and not stored["off_road"][-1]
+
+
+def test_manoeuvre_is_the_one_the_tool_produces(manoeuvre):
+    stored, track, _ = manoeuvre
+    assert golden.manoeuvre_start(track) == pytest.approx(stored["start"], abs=1e-6)
+    fresh = np.array(golden.manoeuvre_commands(track))
+    assert np.abs(fresh - np.array(stored["commands"])).max() < 1e-6
+
+
+def test_few_images_differ_at_all(manoeuvre):
+    # A wrong formula in the camera shows in most images, the last digit of another
+    # machine in very few. The limit per image alone would let the first one pass.
+    records = [(manoeuvre[0], manoeuvre[2])]
+    for name in RUNS:
+        stored = load(f"rollout-{name}.json")
+        track = track_from_json(load(stored["track"]))
+        records.append((stored, golden.golden_rollout(track, stored["commands"])))
+    touched = total = 0
+    for stored, replay in records:
+        fresh = images_of(replay)
+        for step, want_image in images_of(stored).items():
+            touched += bool((fresh[step] != want_image).any())
+            total += 1
+    assert total >= 30 and touched <= golden.IMAGES_TOUCHED
 
 
 def test_config_file_holds_the_constants_of_the_simulator():
@@ -87,6 +161,19 @@ def test_probes_pin_the_bound_of_the_walk():
     assert rests[16].tolist() == [p is not None for p in stored["projection"]]
     assert int((rests[16] & ~rests[15]).sum()) >= golden.WALK_EDGE_PROBES
     assert int((rests[17] & ~rests[16]).sum()) >= golden.WALK_EDGE_PROBES
+
+
+def test_probes_cover_the_seam(run):
+    # The last segment leads from the last point back to the first one. A port that
+    # does not wrap around there must differ at some probe.
+    name, _, track, _ = run
+    stored = load(f"probes-{name}.json")
+    s = np.array([p[1] for p in stored["projection"] if p is not None])
+    assert int((s > track.s_at[-2]).sum()) >= golden.SEAM_PROBES
+    along = np.array(stored["positions"])[:, 0]
+    assert int((np.mod(along, track.length) > track.s_at[-2]).sum()) >= golden.SEAM_PROBES
+    # A distance just below zero is folded to the track length itself by rounding.
+    assert {0.0, track.length, -track.length, -1e-300} <= set(along.tolist())
 
 
 def test_probe_points_are_the_ones_the_tool_produces(run):

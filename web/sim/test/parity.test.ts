@@ -5,22 +5,26 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
+import { Camera } from "../src/camera.ts";
 import { DEFAULT_CONFIG } from "../src/config.ts";
 import { poseAt, projectWithTangent, trackFromJson, type Track } from "../src/track.ts";
 import { stepVehicle, type VehicleState } from "../src/vehicle.ts";
-import { World, wrapHalf, type Observation } from "../src/world.ts";
+import { World, wrapHalf, type Observation, type Start } from "../src/world.ts";
 
 const STATE_TOLERANCE = 1e-9; // largest allowed difference of any recorded number at any step
 const PIXEL_STEP = 1; // a channel value may differ by this much without counting
 const PIXELS_ALLOWED = 6; // pixels per image that may differ by more
 const PIXELS_TOUCHED_SHARE = 0.01; // share of the pixels of an image that may differ at all
+const IMAGES_TOUCHED = 2; // images of all golden rollouts together that may differ at all
+const SEAM_PROBES = 20; // probes on the last segment, which leads back to the first point
 
 const GOLDEN = new URL("../../../tests/golden/", import.meta.url);
-const RUNS = ["known", "novel"] as const;
+const RUNS = ["known", "novel"] as const; // one track each, with probes
+const ROLLOUTS = [...RUNS, "manoeuvre"] as const;
 
 interface Rollout {
   track: string;
-  start: { s: number; speed: number };
+  start: { s: number; d?: number; heading_error?: number; speed: number };
   commands: [number, number][];
   states: number[][];
   off_road: boolean[];
@@ -41,9 +45,59 @@ function load(name: string): unknown {
   return JSON.parse(readFileSync(new URL(name, GOLDEN), "utf8"));
 }
 
+/** The recorded numbers of one step. Speed and steering are read from the observation. */
 function row(world: World, obs: Observation): number[] {
   const v = world.state;
-  return [v.x, v.y, v.heading, v.speed, v.steer, obs.s, obs.d, obs.headingError];
+  return [v.x, v.y, v.heading, obs.speed, obs.steer, obs.s, obs.d, obs.headingError];
+}
+
+interface Replay {
+  stored: Rollout;
+  track: Track;
+  states: number[][];
+  offRoad: boolean[];
+  valid: boolean[];
+  images: Map<string, Uint8Array>;
+  sameAsState: boolean; // the observation reports speed and steering of the vehicle state
+}
+
+/** Drives the recorded commands of a golden rollout from its recorded start. */
+function replay(name: string): Replay {
+  const stored = load(`rollout-${name}.json`) as Rollout;
+  const track = trackFromJson(load(stored.track));
+  const { s, d, heading_error: headingError, speed } = stored.start;
+  const start: Start = {
+    s,
+    speed,
+    ...(d === undefined ? {} : { d }),
+    ...(headingError === undefined ? {} : { headingError }),
+  };
+  const world = new World(track);
+  let obs = world.reset(start);
+  const states = [row(world, obs)];
+  const offRoad = [obs.offRoad];
+  const valid = [obs.valid];
+  const images = new Map<string, Uint8Array>([["0", obs.image!]]);
+  let sameAsState = obs.speed === world.state.speed && obs.steer === world.state.steer;
+  stored.commands.forEach(([steer, accel], i) => {
+    obs = world.step(steer, accel);
+    states.push(row(world, obs));
+    offRoad.push(obs.offRoad);
+    valid.push(obs.valid);
+    sameAsState &&= obs.speed === world.state.speed && obs.steer === world.state.steer;
+    if (String(i + 1) in stored.images) images.set(String(i + 1), obs.image!);
+  });
+  return { stored, track, states, offRoad, valid, images, sameAsState };
+}
+
+// One replay per rollout for all tests.
+const REPLAYS = new Map<string, Replay>(ROLLOUTS.map((name) => [name, replay(name)]));
+
+function wantedImages(stored: Rollout): [string, Uint8Array][] {
+  return Object.entries(stored.images).map(([step, data]) => [
+    step,
+    new Uint8Array(Buffer.from(data, "base64")),
+  ]);
 }
 
 function largestDifference(got: number[][], want: number[][]): number {
@@ -90,37 +144,21 @@ it("carries the constants of the reference", () => {
   expect(DEFAULT_CONFIG).toEqual(load("config.json"));
 });
 
-describe.each(RUNS)("golden rollout on the %s track", (name) => {
-  const stored = load(`rollout-${name}.json`) as Rollout;
-  const track: Track = trackFromJson(load(stored.track));
-
-  // One replay of the recorded commands for all tests of this track.
-  const world = new World(track);
-  let obs = world.reset(stored.start);
-  const states = [row(world, obs)];
-  const offRoad = [obs.offRoad];
-  const valid = [obs.valid];
-  const images = new Map<string, Uint8Array>([["0", obs.image!]]);
-  stored.commands.forEach(([steer, accel], i) => {
-    obs = world.step(steer, accel);
-    states.push(row(world, obs));
-    offRoad.push(obs.offRoad);
-    valid.push(obs.valid);
-    if (String(i + 1) in stored.images) images.set(String(i + 1), obs.image!);
-  });
+describe.each(ROLLOUTS)("golden rollout %s", (name) => {
+  const { stored, states, offRoad, valid, images, sameAsState } = REPLAYS.get(name)!;
 
   it("reproduces every recorded number", () => {
     expect(states.length).toBe(stored.commands.length + 1);
     expect(largestDifference(states, stored.states)).toBeLessThanOrEqual(STATE_TOLERANCE);
     expect(offRoad).toEqual(stored.off_road);
     expect(valid).toEqual(stored.valid);
+    expect(sameAsState).toBe(true);
   });
 
   it("reproduces the images", () => {
     const [height, width, channels] = stored.image_shape;
-    expect(Object.keys(stored.images).length).toBeGreaterThanOrEqual(10);
-    for (const [step, data] of Object.entries(stored.images)) {
-      const want = new Uint8Array(Buffer.from(data, "base64"));
+    expect(Object.keys(stored.images).length).toBeGreaterThanOrEqual(8);
+    for (const [step, want] of wantedImages(stored)) {
       const got = images.get(step)!;
       expect(want.length).toBe(height * width * channels);
       const label = `image of step ${step}`;
@@ -130,6 +168,23 @@ describe.each(RUNS)("golden rollout on the %s track", (name) => {
       );
     }
   });
+});
+
+it("differs from the reference in few images at all", () => {
+  let total = 0;
+  let touched = 0;
+  for (const { stored, images } of REPLAYS.values()) {
+    for (const [step, want] of wantedImages(stored)) {
+      total++;
+      if (pixelsOff(images.get(step)!, want, 0) > 0) touched++;
+    }
+  }
+  expect(total).toBeGreaterThanOrEqual(30);
+  expect(touched).toBeLessThanOrEqual(IMAGES_TOUCHED);
+});
+
+describe.each(RUNS)("the %s track", (name) => {
+  const { stored, track } = REPLAYS.get(name)!;
 
   it("answers the probes like the reference", () => {
     const probes = load(`probes-${name}.json`) as Probes;
@@ -150,8 +205,18 @@ describe.each(RUNS)("golden rollout on the %s track", (name) => {
       }
     });
     expect(want.length).toBeGreaterThan(100);
+    const lastSegment = track.sAt[track.count - 1]!;
+    expect(want.filter((p) => p[1]! > lastSegment).length).toBeGreaterThanOrEqual(SEAM_PROBES);
     expect(noFootPoint).toBeGreaterThanOrEqual(name === "novel" ? 30 : 0);
     expect(largestDifference(got, want)).toBeLessThanOrEqual(STATE_TOLERANCE);
+    const alongTheSeam = probes.positions.filter(([s]) => {
+      const lap = s - track.length * Math.floor(s / track.length);
+      return lap > lastSegment;
+    });
+    expect(alongTheSeam.length).toBeGreaterThanOrEqual(SEAM_PROBES);
+    expect(probes.positions.map(([s]) => s)).toEqual(
+      expect.arrayContaining([0, track.length, -track.length, -1e-300]),
+    );
     const poses = probes.positions.map(([s, d]) => {
       const pose = poseAt(track, s, d);
       return [pose.x, pose.y, pose.direction];
@@ -180,6 +245,13 @@ describe.each(RUNS)("golden rollout on the %s track", (name) => {
     expect(seen.offRoad).toBe(true);
     expect(seen.image).toBeNull();
     expect([seen.s, seen.d, seen.headingError, seen.speed]).toEqual([10, 500, 0.25, 3]);
+  });
+
+  it("folds the given heading error where the track is unknown", () => {
+    const lost = new World(track, DEFAULT_CONFIG, false);
+    expect(lost.reset({ s: 10, d: 500, headingError: 4 }).headingError).toBe(4 - 2 * Math.PI);
+    expect(lost.reset({ s: 10, d: 500, headingError: -Math.PI }).headingError).toBe(Math.PI);
+    expect(lost.reset({ s: 10, d: 500, headingError: -4 }).headingError).toBe(2 * Math.PI - 4);
   });
 
   it("places the vehicle on the lane centre by default", () => {
@@ -231,6 +303,38 @@ describe("world", () => {
     const world = new World(track);
     expect(() => world.reset({ s: NaN })).toThrow(RangeError);
     expect(() => world.reset({ s: 0, speed: Infinity })).toThrow(RangeError);
+  });
+
+  it("limits the speed of a start to what the vehicle can do", () => {
+    const world = new World(track, DEFAULT_CONFIG, false);
+    const top = DEFAULT_CONFIG.vehicle.max_speed;
+    expect(world.reset({ s: 0, speed: top + 10 }).speed).toBe(top);
+    expect(world.state.speed).toBe(top);
+    expect(world.reset({ s: 0, speed: -5 }).speed).toBe(0);
+    expect(world.state.speed).toBe(0);
+  });
+
+  it("starts again with the steering straight", () => {
+    const world = new World(track, DEFAULT_CONFIG, false);
+    world.reset({ s: 0, speed: 5 });
+    for (let i = 0; i < 5; i++) world.step(1, 0);
+    expect(world.state.steer).toBeGreaterThan(0.1);
+    expect(world.reset({ s: 0, speed: 5 }).steer).toBe(0);
+    expect(world.state.steer).toBe(0);
+  });
+
+  it("renders into a buffer that is passed in", () => {
+    const camera = new Camera(DEFAULT_CONFIG.camera, DEFAULT_CONFIG.scene);
+    const world = new World(track, DEFAULT_CONFIG, false);
+    world.reset({ s: 40 });
+    const fresh = camera.render(track, world.state);
+    const buffer = new Uint8Array(fresh.length).fill(7);
+    expect(camera.render(track, world.state, buffer)).toBe(buffer);
+    expect(buffer).toEqual(fresh);
+    world.reset({ s: 400, d: 2, headingError: 0.5 });
+    const other = camera.render(track, world.state);
+    expect(other).not.toEqual(fresh);
+    expect(camera.render(track, world.state, buffer)).toEqual(other);
   });
 
   it("keeps counting the distance over the seam", () => {
