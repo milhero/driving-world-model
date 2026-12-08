@@ -1,0 +1,69 @@
+{
+  "config": {
+    "golden_sha256": "8756957c0a6b68d0ad6ef8f24b3eef56a77f435900aed63a732d36f5f9a565f1",
+    "runtime": {
+      "arch": "x64",
+      "node": "24.14.1",
+      "platform": "win32",
+      "v8": "13.6.233.17-node.44"
+    },
+    "tolerances": {
+      "images_touched": 2,
+      "pixel_step": 1,
+      "pixels_allowed": 6,
+      "pixels_touched_share": 0.01,
+      "state": 1e-09
+    }
+  },
+  "created_utc": "2026-12-08T20:53:59Z",
+  "data_manifest_sha256": null,
+  "duration_s": 2.227,
+  "git_commit": "9b6b2484f67081b1f397825d14d084fa336f5aa4",
+  "git_dirty": false,
+  "kind": "port-parity",
+  "metrics": {
+    "probes": {
+      "known": {
+        "largest_difference": 4.440892098500626e-16,
+        "points": 620,
+        "positions": 324
+      },
+      "novel": {
+        "largest_difference": 4.440892098500626e-16,
+        "points": 920,
+        "positions": 324
+      }
+    },
+    "rollouts": {
+      "known": {
+        "images": 11,
+        "images_differing": 0,
+        "largest_state_difference": 4.440892098500626e-16,
+        "pixels_above_step_max": 0,
+        "pixels_differing_max": 0,
+        "steps": 300
+      },
+      "manoeuvre": {
+        "images": 9,
+        "images_differing": 0,
+        "largest_state_difference": 4.440892098500626e-16,
+        "pixels_above_step_max": 0,
+        "pixels_differing_max": 0,
+        "steps": 240
+      },
+      "novel": {
+        "images": 11,
+        "images_differing": 0,
+        "largest_state_difference": 4.440892098500626e-16,
+        "pixels_above_step_max": 0,
+        "pixels_differing_max": 0,
+        "steps": 300
+      }
+    }
+  },
+  "numpy": "2.5.5",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10",
+  "schema_version": 1,
+  "seed": null
+}

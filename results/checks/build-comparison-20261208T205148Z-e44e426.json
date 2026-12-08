@@ -1,0 +1,80 @@
+{
+  "config": {
+    "manifest_sha256_a": "87e5b36c8c28d9f14395689cc5b5b620f854c39bcb849b030f3d42d0fa3b5329",
+    "manifest_sha256_b": "55da3f2febe1c3da36bae0e37cb9873649fae6c370cf5a55ed400f1793f6d021",
+    "split": "test_known"
+  },
+  "created_utc": "2026-12-08T20:51:48Z",
+  "data_manifest_sha256": "87e5b36c8c28d9f14395689cc5b5b620f854c39bcb849b030f3d42d0fa3b5329",
+  "duration_s": 4.082,
+  "git_commit": "e44e426b046c9ffd47516cd23c75944b96ce0480",
+  "git_dirty": false,
+  "kind": "build-comparison",
+  "metrics": {
+    "episodes": 100,
+    "fields": {
+      "actions": {
+        "differing": 1145,
+        "episodes_touched": 67,
+        "max_abs_difference": 5.960464477539063e-08,
+        "of": 40000
+      },
+      "curvature": {
+        "differing": 7837,
+        "episodes_touched": 97,
+        "max_abs_difference": 1.862645149230957e-09,
+        "of": 20100
+      },
+      "driver_kind": {
+        "differing": 0,
+        "episodes_touched": 0,
+        "max_abs_difference": null,
+        "of": 100
+      },
+      "images": {
+        "differing": 18,
+        "episodes_touched": 10,
+        "max_abs_difference": null,
+        "max_channel_difference": 1,
+        "max_pixels_per_image": 1,
+        "of": 20100
+      },
+      "states": {
+        "differing": 2399,
+        "episodes_touched": 70,
+        "max_abs_difference": 0.0001220703125,
+        "of": 120600
+      },
+      "takeover": {
+        "differing": 0,
+        "episodes_touched": 0,
+        "max_abs_difference": null,
+        "of": 20000
+      },
+      "track_seed": {
+        "differing": 0,
+        "episodes_touched": 0,
+        "max_abs_difference": null,
+        "of": 100
+      },
+      "valid": {
+        "differing": 0,
+        "episodes_touched": 0,
+        "max_abs_difference": null,
+        "of": 20100
+      }
+    },
+    "platforms_a": [
+      "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39"
+    ],
+    "platforms_b": [
+      "Windows-11-10.0.26300-SP0"
+    ],
+    "same_code": true
+  },
+  "numpy": "2.5.5",
+  "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "schema_version": 1,
+  "seed": null
+}

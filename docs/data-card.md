@@ -130,6 +130,11 @@ track seeds, the checksums of the manifests and of the content and the
 commits, platforms and versions of the build are in
 `data_cards/v1.summary.json`, which the guard writes for the built dataset.
 
+The dataset that results refer to was built on Linux. A rebuild on Windows
+has other checksums, see the known limits. The guard summary of that rebuild
+is `data_cards/v1.rebuild-windows.summary.json`, for readers who rebuild on
+Windows and want to compare.
+
 ## Known limits
 
 - The scene is sparse: sky, grass, road and lane markings. There is no

@@ -1,0 +1,199 @@
+{
+  "checked": {
+    "created_utc": "2026-12-08T21:31:08Z",
+    "git_commit": "e44e426b046c9ffd47516cd23c75944b96ce0480",
+    "git_dirty": false,
+    "numpy": "2.5.5",
+    "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "python": "3.12.3"
+  },
+  "findings": [],
+  "notes": [],
+  "ok": true,
+  "splits": {
+    "test_known": {
+      "built": {
+        "clean": true,
+        "commits": [
+          "33ee41c2d1f61dba307aaac5d17fd476b6e98ffd"
+        ],
+        "numpy": "2.5.5",
+        "platforms": [
+          "Windows-11-10.0.26300-SP0"
+        ],
+        "pythons": [
+          "3.12.10"
+        ]
+      },
+      "content_sha256": "2f4670483dde085a38eab4438520eac64e1412727113b5252761c16dd7a59f62",
+      "dataset_version": "v1",
+      "driver_share": {
+        "pursuit": 0.6,
+        "random": 0.15,
+        "recovery": 0.25
+      },
+      "episodes": 100,
+      "episodes_in_novel_range": 0,
+      "frames": 20100,
+      "invalid_share": 0.001294,
+      "manifest_sha256": "55da3f2febe1c3da36bae0e37cb9873649fae6c370cf5a55ed400f1793f6d021",
+      "novel_range_frame_share": 0.0,
+      "off_road_share": 0.078159,
+      "r_min_largest": 57.364,
+      "r_min_smallest": 31.142,
+      "shards": 1,
+      "sim_version_hash": "9131afda74a8eedec35706e823da67bdd2abb79db89f729fcdf03926bd2ae964",
+      "speed_mean": 12.142548,
+      "takeover_share": 0.07025,
+      "takeover_share_by_driver": {
+        "pursuit": 0.0,
+        "random": 0.468333,
+        "recovery": 0.0
+      },
+      "track_length_longest": 2823.7,
+      "track_length_mean": 1689.3,
+      "track_length_shortest": 902.9,
+      "track_seed_largest": 3000019,
+      "track_seed_smallest": 3000000,
+      "tracks": 20
+    },
+    "test_novel": {
+      "built": {
+        "clean": true,
+        "commits": [
+          "a1f1c46d71be201e816d1e54dce18bf092d82493"
+        ],
+        "numpy": "2.5.5",
+        "platforms": [
+          "Windows-11-10.0.26300-SP0"
+        ],
+        "pythons": [
+          "3.12.10"
+        ]
+      },
+      "content_sha256": "474b1041b943f3c3b90fb4f013f3bae94ce288fc4a9720c8aaa2efeca82e8d2b",
+      "dataset_version": "v1",
+      "driver_share": {
+        "pursuit": 0.6,
+        "random": 0.15,
+        "recovery": 0.25
+      },
+      "episodes": 300,
+      "episodes_in_novel_range": 199,
+      "frames": 60300,
+      "invalid_share": 0.000149,
+      "manifest_sha256": "d0737a276f6fd97e9cbf35871717a2523ed7e4610a4dc749b5dabc0e74a330f4",
+      "novel_range_frame_share": 0.102354,
+      "off_road_share": 0.081376,
+      "r_min_largest": 24.856,
+      "r_min_smallest": 15.102,
+      "shards": 3,
+      "sim_version_hash": "9131afda74a8eedec35706e823da67bdd2abb79db89f729fcdf03926bd2ae964",
+      "speed_mean": 10.296117,
+      "takeover_share": 0.0695,
+      "takeover_share_by_driver": {
+        "pursuit": 0.0,
+        "random": 0.463333,
+        "recovery": 0.0
+      },
+      "track_length_longest": 2198.8,
+      "track_length_mean": 864.2,
+      "track_length_shortest": 430.7,
+      "track_seed_largest": 4000029,
+      "track_seed_smallest": 4000000,
+      "tracks": 30
+    },
+    "train": {
+      "built": {
+        "clean": true,
+        "commits": [
+          "a1f1c46d71be201e816d1e54dce18bf092d82493"
+        ],
+        "numpy": "2.5.5",
+        "platforms": [
+          "Windows-11-10.0.26300-SP0"
+        ],
+        "pythons": [
+          "3.12.10"
+        ]
+      },
+      "content_sha256": "d9dee27542e836f8b24e52210487d7fe2b4e127b097dca5c61b9ecbf40684e63",
+      "dataset_version": "v1",
+      "driver_share": {
+        "pursuit": 0.6,
+        "random": 0.15,
+        "recovery": 0.25
+      },
+      "episodes": 2000,
+      "episodes_in_novel_range": 0,
+      "frames": 402000,
+      "invalid_share": 0.000614,
+      "manifest_sha256": "5400249acb78a1009046df6be1ee1c08f13dd5f6e10873ac57244a2ba805b6f3",
+      "novel_range_frame_share": 0.0,
+      "off_road_share": 0.08801,
+      "r_min_largest": 59.893,
+      "r_min_smallest": 30.211,
+      "shards": 20,
+      "sim_version_hash": "9131afda74a8eedec35706e823da67bdd2abb79db89f729fcdf03926bd2ae964",
+      "speed_mean": 11.788463,
+      "takeover_share": 0.075133,
+      "takeover_share_by_driver": {
+        "pursuit": 0.0,
+        "random": 0.500883,
+        "recovery": 0.0
+      },
+      "track_length_longest": 2978.7,
+      "track_length_mean": 1808.6,
+      "track_length_shortest": 566.6,
+      "track_seed_largest": 1000199,
+      "track_seed_smallest": 1000000,
+      "tracks": 200
+    },
+    "val": {
+      "built": {
+        "clean": true,
+        "commits": [
+          "33ee41c2d1f61dba307aaac5d17fd476b6e98ffd"
+        ],
+        "numpy": "2.5.5",
+        "platforms": [
+          "Windows-11-10.0.26300-SP0"
+        ],
+        "pythons": [
+          "3.12.10"
+        ]
+      },
+      "content_sha256": "916e2565432680422def9b76e9fef3d055edb2363d4fcd254e9af40a3a9f51bc",
+      "dataset_version": "v1",
+      "driver_share": {
+        "pursuit": 0.6,
+        "random": 0.15,
+        "recovery": 0.25
+      },
+      "episodes": 100,
+      "episodes_in_novel_range": 0,
+      "frames": 20100,
+      "invalid_share": 0.0001,
+      "manifest_sha256": "83b86912d112851ffc2cd287e8224b85cddf454e02cbefcbe1d5bd44c6d92b36",
+      "novel_range_frame_share": 0.0,
+      "off_road_share": 0.084428,
+      "r_min_largest": 59.903,
+      "r_min_smallest": 30.709,
+      "shards": 1,
+      "sim_version_hash": "9131afda74a8eedec35706e823da67bdd2abb79db89f729fcdf03926bd2ae964",
+      "speed_mean": 11.647803,
+      "takeover_share": 0.07475,
+      "takeover_share_by_driver": {
+        "pursuit": 0.0,
+        "random": 0.498333,
+        "recovery": 0.0
+      },
+      "track_length_longest": 2979.9,
+      "track_length_mean": 1739.5,
+      "track_length_shortest": 648.6,
+      "track_seed_largest": 2000019,
+      "track_seed_smallest": 2000000,
+      "tracks": 20
+    }
+  }
+}

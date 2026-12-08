@@ -1,0 +1,80 @@
+{
+  "config": {
+    "manifest_sha256_a": "b9a2bb3611dfe0c19ad600b325def77912486e98560e92476d0f6644acbaa42a",
+    "manifest_sha256_b": "5400249acb78a1009046df6be1ee1c08f13dd5f6e10873ac57244a2ba805b6f3",
+    "split": "train"
+  },
+  "created_utc": "2026-12-08T20:51:36Z",
+  "data_manifest_sha256": "b9a2bb3611dfe0c19ad600b325def77912486e98560e92476d0f6644acbaa42a",
+  "duration_s": 85.493,
+  "git_commit": "e44e426b046c9ffd47516cd23c75944b96ce0480",
+  "git_dirty": false,
+  "kind": "build-comparison",
+  "metrics": {
+    "episodes": 2000,
+    "fields": {
+      "actions": {
+        "differing": 25885,
+        "episodes_touched": 1374,
+        "max_abs_difference": 1.1920928955078125e-07,
+        "of": 800000
+      },
+      "curvature": {
+        "differing": 168002,
+        "episodes_touched": 1969,
+        "max_abs_difference": 1.862645149230957e-09,
+        "of": 402000
+      },
+      "driver_kind": {
+        "differing": 0,
+        "episodes_touched": 0,
+        "max_abs_difference": null,
+        "of": 2000
+      },
+      "images": {
+        "differing": 225,
+        "episodes_touched": 189,
+        "max_abs_difference": null,
+        "max_channel_difference": 3,
+        "max_pixels_per_image": 2,
+        "of": 402000
+      },
+      "states": {
+        "differing": 55030,
+        "episodes_touched": 1392,
+        "max_abs_difference": 0.000244140625,
+        "of": 2412000
+      },
+      "takeover": {
+        "differing": 0,
+        "episodes_touched": 0,
+        "max_abs_difference": null,
+        "of": 400000
+      },
+      "track_seed": {
+        "differing": 0,
+        "episodes_touched": 0,
+        "max_abs_difference": null,
+        "of": 2000
+      },
+      "valid": {
+        "differing": 0,
+        "episodes_touched": 0,
+        "max_abs_difference": null,
+        "of": 402000
+      }
+    },
+    "platforms_a": [
+      "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39"
+    ],
+    "platforms_b": [
+      "Windows-11-10.0.26300-SP0"
+    ],
+    "same_code": true
+  },
+  "numpy": "2.5.5",
+  "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "schema_version": 1,
+  "seed": null
+}
