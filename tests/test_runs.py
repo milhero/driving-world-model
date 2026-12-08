@@ -3,6 +3,7 @@ import time
 
 import pytest
 
+from dwm import runs
 from dwm.runs import read_run_record, write_run_record
 
 
@@ -46,6 +47,28 @@ def test_values_that_are_not_finite_are_written_as_text(tmp_path):
     r = json.loads(text, parse_constant=lambda name: pytest.fail(f"not strict JSON: {name}"))
     assert r["metrics"] == {"loss": "nan", "best": [1.0, "inf"], "worst": "-inf"}
     assert r["config"] == {"lr": "inf"}
+
+
+@pytest.mark.parametrize(
+    ("status", "dirty"),
+    [
+        ("", False),
+        ("?? results/|?? data_cards/v1.summary.json", False),
+        ("A  results/baselines/a.json| M data_cards/v1.summary.json", False),
+        ("?? results/| M src/dwm/runs.py", True),
+        ("M src/dwm/runs.py", True),
+        ("?? notes.txt", True),
+        ("?? results.py", True),
+        ('?? "results of today.txt"', True),
+    ],
+)
+def test_result_files_do_not_make_a_checkout_dirty(tmp_path, monkeypatch, status, dirty):
+    def git(*args):
+        return status.replace("|", chr(10)) if args[0] == "status" else "c" * 40
+
+    monkeypatch.setattr(runs, "_git", git)
+    path = write_run_record(tmp_path, "smoke", {}, None, {}, None, time.time())
+    assert read_run_record(path)["git_dirty"] is dirty
 
 
 def test_kind_must_be_a_plain_name(tmp_path):

@@ -55,8 +55,9 @@ is below the lower bound of the known range (`KNOWN_RMIN` in
 number of episodes that contain any (`novel_range_frame_share`,
 `episodes_in_novel_range`), and it rejects a dataset in which another split
 contains such a frame. A statement about the novel property has to be
-measured on these frames, not on the split as a whole. `test_novel` has more
-episodes than `test_known` for this reason.
+measured on these frames, not on the split as a whole. The baseline reports
+its line for them separately (`by_range` in its run record). `test_novel` has
+more episodes than `test_known` for this reason.
 
 Tracks of the novel range also differ in a second way: they are shorter on
 average (`track_length_mean` in the summary). A difference between the two

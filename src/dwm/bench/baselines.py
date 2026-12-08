@@ -10,7 +10,9 @@ The line to beat is ``psnr_mean_changed``, the mean over the pairs whose two
 frames differ. Pairs of equal frames, for example while the vehicle stands,
 score the cap of 100 dB for this baseline. No learned model reaches the cap,
 so ``psnr_mean`` over all pairs flatters the baseline by the share of such
-pairs. A model is compared on the same pairs, overall and per kind of driver.
+pairs. A model is compared on the same pairs, overall, per kind of driver and
+per range of the track: a pair belongs to the novel range when the frame that
+is predicted lies on a stretch tighter than the tracks of the known range.
 
 The command only runs on data that the guard has passed: ``--summary`` names
 the summary written by ``python -m dwm.data.guard``, and the manifest of the
@@ -29,7 +31,7 @@ from pathlib import Path
 import numpy as np
 
 from dwm.bench.metrics import psnr_per_image
-from dwm.data import build
+from dwm.data import build, splits
 from dwm.runs import write_run_record
 
 DEFAULT_HORIZONS = (1, 2, 5, 10, 20, 50)
@@ -39,9 +41,9 @@ def _line(values: np.ndarray, equal: np.ndarray) -> dict:
     """Mean over all pairs and over the pairs whose frames differ."""
     changed = values[~equal]
     return {
-        "psnr_mean": float(values.mean()),
+        "psnr_mean": float(values.mean()) if values.size else None,
         "psnr_mean_changed": float(changed.mean()) if changed.size else None,
-        "identical_share": float(equal.mean()),
+        "identical_share": float(equal.mean()) if values.size else None,
         "n": int(values.size),
         "n_changed": int(changed.size),
     }
@@ -56,8 +58,10 @@ def copy_last_frame(
     used. Per horizon the result holds ``psnr_mean``, ``psnr_std`` and
     ``psnr_median`` over all ``n`` pairs, ``identical_share`` (pairs of equal
     frames), ``psnr_mean_changed`` over the ``n_changed`` other pairs (``None``
-    if there is none), and under ``by_driver`` the same means and counts for
-    the episodes of each kind of driver.
+    if there is none), under ``by_driver`` the same means and counts for the
+    episodes of each kind of driver, and under ``by_range`` for the pairs whose
+    predicted frame lies in the ``novel`` range (radius of the track there
+    below ``splits.KNOWN_RMIN``, position known) and for all ``known`` others.
 
     The files of the part are checked against its manifest first
     (``build.open_split``).
@@ -72,21 +76,24 @@ def copy_last_frame(
             raise ValueError(f"horizon {h} is given twice")
     values: dict[int, list[np.ndarray]] = {h: [] for h in horizons}
     equal: dict[int, list[np.ndarray]] = {h: [] for h in horizons}
+    novel: dict[int, list[np.ndarray]] = {h: [] for h in horizons}
     kinds: list[str] = []
     for entry in manifest["shards"]:
         with np.load(path.parent / entry["name"]) as z:
             images = z["images"]
+            tight = z["valid"] & (np.abs(z["curvature"]) > 1.0 / splits.KNOWN_RMIN[0])
             kinds.extend(str(kind) for kind in z["driver_kind"])
-        for episode in images:  # one episode at a time keeps the memory small
-            for h in horizons:
+        for episode, tight_frames in zip(images, tight, strict=True):
+            for h in horizons:  # one episode at a time keeps the memory small
                 before, after = episode[:-h], episode[h:]
                 values[h].append(psnr_per_image(before, after))
                 equal[h].append((before == after).all(axis=(1, 2, 3)))
+                novel[h].append(tight_frames[h:])
     result = {}
     for h in horizons:
-        v = np.concatenate(values[h])
+        v, same, tight = (np.concatenate(x[h]) for x in (values, equal, novel))
         result[h] = {
-            **_line(v, np.concatenate(equal[h])),
+            **_line(v, same),
             "psnr_std": float(v.std()),
             "psnr_median": float(np.median(v)),
             "by_driver": {
@@ -95,6 +102,10 @@ def copy_last_frame(
                     np.concatenate([a for a, k in zip(equal[h], kinds, strict=True) if k == kind]),
                 )
                 for kind in sorted(set(kinds))
+            },
+            "by_range": {
+                "known": _line(v[~tight], same[~tight]),
+                "novel": _line(v[tight], same[tight]),
             },
         }
     return result
@@ -153,6 +164,12 @@ def main(argv: list[str] | None = None) -> int:
             f"over all pairs {values['psnr_mean']:.2f} dB (n {values['n']}, "
             f"{100 * values['identical_share']:.1f} % identical)"
         )
+        novel = values["by_range"]["novel"]
+        if novel["n_changed"] > 0:
+            print(
+                f"{args.split} h={h}: in the novel range "
+                f"{novel['psnr_mean_changed']:.2f} dB (n {novel['n_changed']})"
+            )
     print(f"run record: {record}")
     return 0
 

@@ -19,6 +19,8 @@ from pathlib import Path
 import numpy
 
 SCHEMA_VERSION = 1
+# Folders of the checkout that hold results. A file there is not a change of the code.
+OUTPUT_FOLDERS = ("results/", "data_cards/")
 _SOURCE_FILE = Path(__file__).resolve()
 _KIND = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
@@ -52,6 +54,19 @@ def source_state() -> dict:
     return {"commit": commit, "dirty": bool(status) if status is not None else None}
 
 
+def _checkout_dirty() -> bool | None:
+    """Whether the checkout has an uncommitted change or an untracked file outside of
+    the output folders. None when the code does not run from a git checkout."""
+    status = _git("status", "--porcelain")
+    if status is None:
+        return None
+    for line in status.splitlines():
+        path = line.strip().split(maxsplit=1)[-1].strip('"')
+        if not path.startswith(OUTPUT_FOLDERS):
+            return True
+    return False
+
+
 def _strict(value):
     """``value`` with every number that is not finite replaced by "nan", "inf" or "-inf".
 
@@ -78,6 +93,9 @@ def write_run_record(
 ) -> Path:
     """Writes a run record into ``out_dir`` and returns its path.
 
+    ``git_dirty`` says whether the checkout differed from its commit, not
+    counting files in the output folders ``results/`` and ``data_cards/``.
+
     ``started_at`` is the value of ``time.time()`` when the run began. The file
     name is ``<kind>-<UTC timestamp>-<commit7>.json``. An existing file is
     never overwritten. ``kind`` consists of lower-case letters, digits and
@@ -87,14 +105,13 @@ def write_run_record(
         raise ValueError(f"kind must look like 'baseline-copy-last-frame', got {kind!r}")
     now = time.time()
     commit = _git("rev-parse", "HEAD")
-    status = _git("status", "--porcelain")
     record = {
         "schema_version": SCHEMA_VERSION,
         "kind": kind,
         "created_utc": datetime.fromtimestamp(now, UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "duration_s": round(now - started_at, 3),
         "git_commit": commit,
-        "git_dirty": bool(status) if status is not None else None,
+        "git_dirty": _checkout_dirty(),
         "platform": platform.platform(),
         "python": platform.python_version(),
         "numpy": numpy.__version__,

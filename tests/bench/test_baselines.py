@@ -120,6 +120,31 @@ def test_result_is_also_given_per_driver_kind(tiny_dataset):
     assert weighted == pytest.approx(r["psnr_mean"])
 
 
+def test_result_is_also_given_for_the_novel_range(tiny_dataset):
+    def tighten(arrays):
+        arrays["curvature"][0, 6:] = 1.0 / 20.0  # frames 6 to 12 of the first episode
+        arrays["curvature"][1, 3] = -1.0 / 20.0
+        arrays["valid"][1, 3] = False  # the position is unknown there, so it does not count
+
+    plain = copy_last_frame(tiny_dataset, "val", horizons=(1,))[1]["by_range"]
+    assert plain["novel"] == {
+        "psnr_mean": None, "psnr_mean_changed": None, "identical_share": None,
+        "n": 0, "n_changed": 0,
+    }
+    assert plain["known"]["n"] == 48
+    rewrite_shard(tiny_dataset, "test_novel", "shard-00000.npz", tighten)
+    r = copy_last_frame(tiny_dataset, "test_novel", horizons=(1, 5))
+    images = np.load(tiny_dataset / "test_novel" / "shard-00000.npz")["images"]
+    for h in (1, 5):
+        # A pair belongs to the range of the frame that is predicted.
+        novel, known = r[h]["by_range"]["novel"], r[h]["by_range"]["known"]
+        assert novel["n"] == 7 and known["n"] == r[h]["n"] - 7
+        direct = psnr_per_image(images[0, 6 - h : 13 - h], images[0, 6:13])
+        assert novel["psnr_mean"] == pytest.approx(direct.mean())
+        total = novel["psnr_mean"] * novel["n"] + known["psnr_mean"] * known["n"]
+        assert total / r[h]["n"] == pytest.approx(r[h]["psnr_mean"])
+
+
 @pytest.fixture
 def summary(tiny_dataset, tmp_path):
     """The summary of a guard run that passed on the tiny dataset."""
