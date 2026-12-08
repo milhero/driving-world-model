@@ -1,0 +1,251 @@
+// The browser port against the golden files written by the Python reference
+// (tools/export_golden.py). The tolerances are the ones the Python simulator
+// is held to in tests/test_golden.py.
+
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+import { DEFAULT_CONFIG } from "../src/config.ts";
+import { poseAt, projectWithTangent, trackFromJson, type Track } from "../src/track.ts";
+import { stepVehicle, type VehicleState } from "../src/vehicle.ts";
+import { World, wrapHalf, type Observation } from "../src/world.ts";
+
+const STATE_TOLERANCE = 1e-9; // largest allowed difference of any recorded number at any step
+const PIXEL_STEP = 1; // a channel value may differ by this much without counting
+const PIXELS_ALLOWED = 6; // pixels per image that may differ by more
+const PIXELS_TOUCHED_SHARE = 0.01; // share of the pixels of an image that may differ at all
+
+const GOLDEN = new URL("../../../tests/golden/", import.meta.url);
+const RUNS = ["known", "novel"] as const;
+
+interface Rollout {
+  track: string;
+  start: { s: number; speed: number };
+  commands: [number, number][];
+  states: number[][];
+  off_road: boolean[];
+  valid: boolean[];
+  image_shape: [number, number, number];
+  images: Record<string, string>;
+}
+
+interface Probes {
+  track: string;
+  points: [number, number][];
+  projection: ([number, number, number, number] | null)[];
+  positions: [number, number][];
+  poses: [number, number, number][];
+}
+
+function load(name: string): unknown {
+  return JSON.parse(readFileSync(new URL(name, GOLDEN), "utf8"));
+}
+
+function row(world: World, obs: Observation): number[] {
+  const v = world.state;
+  return [v.x, v.y, v.heading, v.speed, v.steer, obs.s, obs.d, obs.headingError];
+}
+
+function largestDifference(got: number[][], want: number[][]): number {
+  let worst = 0;
+  expect(got.length).toBe(want.length);
+  for (let i = 0; i < want.length; i++) {
+    const a = got[i]!;
+    const b = want[i]!;
+    expect(a.length).toBe(b.length);
+    for (let j = 0; j < b.length; j++) {
+      const diff = Math.abs(a[j]! - b[j]!);
+      // A value that is not a number must never pass as a small difference.
+      worst = Number.isNaN(diff) ? Infinity : Math.max(worst, diff);
+    }
+  }
+  return worst;
+}
+
+/** Pixels of an image whose largest channel difference exceeds `step`. */
+function pixelsOff(got: Uint8Array, want: Uint8Array, step: number): number {
+  expect(got.length).toBe(want.length);
+  let count = 0;
+  for (let i = 0; i < want.length; i += 3) {
+    const diff = Math.max(
+      Math.abs(got[i]! - want[i]!),
+      Math.abs(got[i + 1]! - want[i + 1]!),
+      Math.abs(got[i + 2]! - want[i + 2]!),
+    );
+    if (diff > step) count++;
+  }
+  return count;
+}
+
+/** True where the lookup grid of the track knows a segment near the point. */
+function onTheMap(track: Track, x: number, y: number): boolean {
+  const cell = track.params.index_cell;
+  const ix = Math.floor((x - track.gridOriginX) / cell);
+  const iy = Math.floor((y - track.gridOriginY) / cell);
+  if (!(ix >= 0 && ix < track.gridNx && iy >= 0 && iy < track.gridNy)) return false;
+  return track.grid[iy * track.gridNx + ix]! >= 0;
+}
+
+it("carries the constants of the reference", () => {
+  expect(DEFAULT_CONFIG).toEqual(load("config.json"));
+});
+
+describe.each(RUNS)("golden rollout on the %s track", (name) => {
+  const stored = load(`rollout-${name}.json`) as Rollout;
+  const track: Track = trackFromJson(load(stored.track));
+
+  // One replay of the recorded commands for all tests of this track.
+  const world = new World(track);
+  let obs = world.reset(stored.start);
+  const states = [row(world, obs)];
+  const offRoad = [obs.offRoad];
+  const valid = [obs.valid];
+  const images = new Map<string, Uint8Array>([["0", obs.image!]]);
+  stored.commands.forEach(([steer, accel], i) => {
+    obs = world.step(steer, accel);
+    states.push(row(world, obs));
+    offRoad.push(obs.offRoad);
+    valid.push(obs.valid);
+    if (String(i + 1) in stored.images) images.set(String(i + 1), obs.image!);
+  });
+
+  it("reproduces every recorded number", () => {
+    expect(states.length).toBe(stored.commands.length + 1);
+    expect(largestDifference(states, stored.states)).toBeLessThanOrEqual(STATE_TOLERANCE);
+    expect(offRoad).toEqual(stored.off_road);
+    expect(valid).toEqual(stored.valid);
+  });
+
+  it("reproduces the images", () => {
+    const [height, width, channels] = stored.image_shape;
+    expect(Object.keys(stored.images).length).toBeGreaterThanOrEqual(10);
+    for (const [step, data] of Object.entries(stored.images)) {
+      const want = new Uint8Array(Buffer.from(data, "base64"));
+      const got = images.get(step)!;
+      expect(want.length).toBe(height * width * channels);
+      const label = `image of step ${step}`;
+      expect(pixelsOff(got, want, PIXEL_STEP), label).toBeLessThanOrEqual(PIXELS_ALLOWED);
+      expect(pixelsOff(got, want, 0), label).toBeLessThanOrEqual(
+        PIXELS_TOUCHED_SHARE * height * width,
+      );
+    }
+  });
+
+  it("answers the probes like the reference", () => {
+    const probes = load(`probes-${name}.json`) as Probes;
+    expect(probes.track).toBe(stored.track);
+    const got: number[][] = [];
+    const want: number[][] = [];
+    let noFootPoint = 0; // points the map knows but the walk finds no foot point for
+    probes.points.forEach(([x, y], i) => {
+      const p = projectWithTangent(track, x, y);
+      const expected = probes.projection[i]!;
+      expect(p.valid, `point ${i}`).toBe(expected !== null);
+      if (expected === null) {
+        expect([p.d, p.s, p.ux, p.uy]).toEqual([NaN, NaN, NaN, NaN]);
+        if (onTheMap(track, x, y)) noFootPoint++;
+      } else {
+        got.push([p.d, p.s, p.ux, p.uy]);
+        want.push(expected);
+      }
+    });
+    expect(want.length).toBeGreaterThan(100);
+    expect(noFootPoint).toBeGreaterThanOrEqual(name === "novel" ? 30 : 0);
+    expect(largestDifference(got, want)).toBeLessThanOrEqual(STATE_TOLERANCE);
+    const poses = probes.positions.map(([s, d]) => {
+      const pose = poseAt(track, s, d);
+      return [pose.x, pose.y, pose.direction];
+    });
+    expect(largestDifference(poses, probes.poses)).toBeLessThanOrEqual(STATE_TOLERANCE);
+  });
+
+  it("does not know the track far outside of the grid", () => {
+    const cell = track.params.index_cell;
+    const far: [number, number][] = [
+      [track.gridOriginX - 1000, track.gridOriginY - 1000],
+      [track.gridOriginX + track.gridNx * cell + 1000, track.gridOriginY + track.gridNy * cell + 1000],
+      [NaN, 0],
+    ];
+    for (const [x, y] of far) {
+      const p = projectWithTangent(track, x, y);
+      expect(p.valid).toBe(false);
+      expect(p.d).toBeNaN();
+    }
+  });
+
+  it("reports the given pose where the track is unknown", () => {
+    const lost = new World(track, DEFAULT_CONFIG, false);
+    const seen = lost.reset({ s: 10, d: 500, headingError: 0.25, speed: 3 });
+    expect(seen.valid).toBe(false);
+    expect(seen.offRoad).toBe(true);
+    expect(seen.image).toBeNull();
+    expect([seen.s, seen.d, seen.headingError, seen.speed]).toEqual([10, 500, 0.25, 3]);
+  });
+
+  it("places the vehicle on the lane centre by default", () => {
+    const placed = new World(track, DEFAULT_CONFIG, false).reset({ s: 0 });
+    expect(placed.d).toBeCloseTo(track.params.lane_center, 9);
+    expect(placed.offRoad).toBe(false);
+  });
+});
+
+describe("track files", () => {
+  const good = load("track-known.json") as Record<string, unknown>;
+
+  it("rejects an unknown format", () => {
+    expect(() => trackFromJson({ ...good, format: 2 })).toThrow(/format/);
+    expect(() => trackFromJson(null)).toThrow(/format/);
+  });
+
+  it("rejects a grid that does not match its shape", () => {
+    const grid = good["grid"] as { origin: number[]; shape: number[]; data: string };
+    const cut = { ...grid, data: grid.data.slice(0, grid.data.length - 4) };
+    expect(() => trackFromJson({ ...good, grid: cut })).toThrow(/grid/);
+  });
+});
+
+describe("vehicle", () => {
+  const p = DEFAULT_CONFIG.vehicle;
+  const start: VehicleState = { x: 1, y: 2, heading: 0.3, speed: 5, steer: 0.1 };
+
+  it("clips commands outside of [-1, 1]", () => {
+    expect(stepVehicle(start, 7, -7, p, 0.02)).toEqual(stepVehicle(start, 1, -1, p, 0.02));
+  });
+
+  it("refuses commands that are not numbers", () => {
+    expect(() => stepVehicle(start, NaN, 0, p, 0.02)).toThrow(RangeError);
+    expect(() => stepVehicle(start, 0, NaN, p, 0.02)).toThrow(RangeError);
+  });
+});
+
+describe("world", () => {
+  const track = trackFromJson(load("track-known.json"));
+
+  it("needs a reset before anything else", () => {
+    const world = new World(track);
+    expect(() => world.state).toThrow(/reset/);
+    expect(() => world.step(0, 0)).toThrow(/reset/);
+  });
+
+  it("refuses a start that is not finite", () => {
+    const world = new World(track);
+    expect(() => world.reset({ s: NaN })).toThrow(RangeError);
+    expect(() => world.reset({ s: 0, speed: Infinity })).toThrow(RangeError);
+  });
+
+  it("keeps counting the distance over the seam", () => {
+    const world = new World(track, DEFAULT_CONFIG, false);
+    const first = world.reset({ s: 3 * track.length - 5, speed: 10 });
+    expect(first.s).toBeCloseTo(3 * track.length - 5, 6);
+    let last = first;
+    for (let i = 0; i < 20; i++) last = world.step(0, 0.5);
+    expect(last.s).toBeGreaterThan(3 * track.length);
+  });
+
+  it("folds into the half open interval", () => {
+    expect(wrapHalf(Math.PI, 2 * Math.PI)).toBe(Math.PI);
+    expect(wrapHalf(-Math.PI, 2 * Math.PI)).toBe(Math.PI);
+    expect(wrapHalf(7, 4)).toBe(-1);
+    expect(wrapHalf(-7, 4)).toBe(1);
+  });
+});

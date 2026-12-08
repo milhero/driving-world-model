@@ -1,0 +1,20 @@
+{
+  "name": "dwm-sim",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Browser port of the driving simulator, checked against the Python reference.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

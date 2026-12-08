@@ -11,8 +11,8 @@ its errors, and how both hold up on track properties never seen in training.
 
 ## Status
 
-Stage 1 in progress: the simulator, the dataset builder with its guard and
-the copy-last-frame baseline exist. No model yet.
+Stage 1 in progress: the simulator, its browser port, the dataset builder
+with its guard and the copy-last-frame baseline exist. No model yet.
 
 ## Where things are
 
@@ -23,6 +23,8 @@ the copy-last-frame baseline exist. No model yet.
 - `src/dwm/sim/`: the simulator, the ground truth of the project.
 - `src/dwm/data/`: data-collection drivers, splits, dataset builder and guard.
 - `src/dwm/bench/`: metrics and baselines of the test bench.
+- `web/sim/`: the simulator in TypeScript, for the browser. Python is the
+  reference; the port is tested against the rollouts in `tests/golden/`.
 
 ## Running the checks
 
@@ -34,6 +36,19 @@ python -m venv .venv
 pytest -q
 ruff check .
 ```
+
+The browser port needs Node 22.12 or newer.
+
+```
+cd web/sim
+npm ci
+npm run typecheck
+npm test
+```
+
+The golden files both versions are tested against are written by
+`python tools/export_golden.py`. They only change when the simulator changes
+on purpose.
 
 ## Reproducing
 

@@ -1,0 +1,204 @@
+"""Writes the golden rollouts that the browser port is checked against.
+
+    python tools/export_golden.py
+
+Python is the reference for the simulator. This tool records, for one track
+of the known range and one of the novel range, what the reference does with
+a fixed sequence of commands: the vehicle state and the true position on the
+track at every step, and the driver view at every 30th step. It also writes
+the two tracks in the file format the browser port loads, and all constants.
+
+Each rollout starts shortly before the seam of the track. For the first 200
+steps the commands come from the lane-holding driver, so the run stays on the
+road and crosses the seam. After that the commands are random and held for a
+while, so the run also leaves the road.
+
+A rollout only visits the part of the plane it drives through. The probes
+cover the rest: points all over the map and beyond it with their projection
+onto the track, and positions along the track with their pose. The track of
+the novel range is one with a bend tighter than the reach of its map. Around
+the centre of such a bend lie the points for which the projection finds no
+foot point, and a third group of probes is placed there.
+
+The files in ``tests/golden`` are checked in. ``tests/test_golden.py`` checks
+that the Python simulator still reproduces them, and the tests of the browser
+port check the same files with the same tolerances.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+from pathlib import Path
+
+import numpy as np
+
+from dwm.data.drivers import PursuitDriver
+from dwm.data.splits import KNOWN_RMIN, NOVEL_RMIN
+from dwm.sim.config import SimConfig, config_to_dict
+from dwm.sim.track import Track, generate_track, pose_at, project_with_tangent, track_to_json
+from dwm.sim.world import World
+
+GOLDEN_DIR = Path(__file__).resolve().parent.parent / "tests" / "golden"
+RUNS = {"known": (3_000_000, KNOWN_RMIN), "novel": (4_000_005, NOVEL_RMIN)}
+STEPS = 300
+DRIVEN_STEPS = 200  # steps with the lane-holding driver, the rest is random
+IMAGE_EVERY = 30
+START_SPEED = 8.0
+START_BEFORE_SEAM = 40.0  # metres, so that every rollout crosses the seam of the track
+PROBES = 300  # per kind of probe
+PROBE_REACH = 25.0  # metres to either side of the centre line, beyond what the map knows
+BEND_REACH = 3.0  # metres around the centre of a tight bend
+BEND_CANDIDATES = 20_000  # points tried there to find the few without a foot point
+NO_FOOT_POINT_PROBES = 30
+
+# Tolerances of the gate, the same for the Python check and for the browser port.
+STATE_TOLERANCE = 1e-9  # largest allowed difference of any recorded number at any step
+PIXEL_STEP = 1  # a channel value may differ by this much without counting
+PIXELS_ALLOWED = 6  # pixels per image that may differ by more
+PIXELS_TOUCHED_SHARE = 0.01  # share of the pixels of an image that may differ at all
+
+
+def golden_start(track: Track) -> dict:
+    return {"s": track.length - START_BEFORE_SEAM, "speed": START_SPEED}
+
+
+def golden_commands(track: Track, steps: int = STEPS) -> list[list[float]]:
+    """The command sequence of a rollout: first the driver, then held random commands."""
+    rng = np.random.default_rng([track.seed, 99])
+    world = World(track, render_images=False)
+    driver = PursuitDriver(rng)
+    obs = world.reset(**golden_start(track))
+    commands: list[list[float]] = []
+    for _ in range(min(DRIVEN_STEPS, steps)):
+        steer, accel = driver.act(obs, track)
+        commands.append([float(steer), float(accel)])
+        obs = world.step(steer, accel)
+    while len(commands) < steps:
+        hold = int(rng.integers(5, 16))
+        steer = min(max(0.3 * float(rng.standard_normal()), -1.0), 1.0)
+        accel = float(rng.uniform(-0.5, 1.0))
+        commands += [[steer, accel]] * hold
+    return commands[:steps]
+
+
+def golden_rollout(track: Track, commands: list[list[float]]) -> dict:
+    """Runs the commands from the fixed start and records every step."""
+    world = World(track)
+    start = golden_start(track)
+    obs = world.reset(**start)
+    states, off_road, valid, images = [], [], [], {}
+
+    def record(step: int) -> None:
+        v = world.state
+        states.append([v.x, v.y, v.heading, v.speed, v.steer, obs.s, obs.d, obs.heading_error])
+        off_road.append(obs.off_road)
+        valid.append(obs.valid)
+        if step % IMAGE_EVERY == 0:
+            images[str(step)] = base64.b64encode(obs.image.tobytes()).decode("ascii")
+
+    record(0)
+    for step, (steer, accel) in enumerate(commands, start=1):
+        obs = world.step(steer, accel)
+        record(step)
+    return {
+        "start": start,
+        "commands": commands,
+        "state_columns": ["x", "y", "heading", "speed", "steer", "s", "d", "heading_error"],
+        "states": states,
+        "off_road": off_road,
+        "valid": valid,
+        "image_shape": list(obs.image.shape),
+        "images": images,
+    }
+
+
+def on_the_map(track: Track, xy: np.ndarray) -> np.ndarray:
+    """True where the lookup grid of the track knows a segment near the point."""
+    cell = track.params.index_cell
+    ny, nx = track.grid.shape
+    ix = np.floor((xy[:, 0] - track.grid_origin[0]) / cell).astype(int)
+    iy = np.floor((xy[:, 1] - track.grid_origin[1]) / cell).astype(int)
+    inside = (ix >= 0) & (ix < nx) & (iy >= 0) & (iy < ny)
+    known = np.zeros(len(xy), dtype=bool)
+    known[inside] = track.grid[iy[inside], ix[inside]] >= 0
+    return known
+
+
+def golden_probe_points(track: Track) -> tuple[list[list[float]], list[list[float]]]:
+    """Where the probes are taken: points of the plane, and (s, d) positions on the track."""
+    rng = np.random.default_rng([track.seed, 98])
+    ny, nx = track.grid.shape
+    low = np.array(track.grid_origin) - PROBE_REACH
+    high = np.array(track.grid_origin) + np.array([nx, ny]) * track.params.index_cell
+    anywhere = rng.uniform(low, high + PROBE_REACH, (PROBES, 2))
+    # Laps before the first and after it are included on purpose.
+    along = rng.uniform(-track.length, 2.0 * track.length, 2 * PROBES)
+    across = rng.uniform(-PROBE_REACH, PROBE_REACH, 2 * PROBES)
+    near = [pose_at(track, float(along[i]), float(across[i]))[:2] for i in range(PROBES)]
+    groups = [anywhere, np.array(near)]
+    # Points whose bend is so tight that its centre lies on the map.
+    tight = np.flatnonzero(np.abs(track.curvature) > 1.0 / track.params.index_margin)
+    if len(tight) > 0:
+        pick = rng.choice(tight, BEND_CANDIDATES)
+        normal = np.stack([-track.tangent[pick, 1], track.tangent[pick, 0]], axis=1)
+        centre = track.points[pick] + normal / track.curvature[pick, None]
+        tried = centre + rng.uniform(-BEND_REACH, BEND_REACH, (BEND_CANDIDATES, 2))
+        # Points the map knows but the walk finds no foot point for are rare. Keep some
+        # of them on purpose, and fill up with the points as they come.
+        lost = on_the_map(track, tried) & ~project_with_tangent(track, tried)[2]
+        groups.append(tried[lost][:NO_FOOT_POINT_PROBES])
+        groups.append(tried[~lost][: PROBES - len(groups[-1])])
+    points = np.concatenate(groups).tolist()
+    return points, np.stack([along[PROBES:], across[PROBES:]], axis=1).tolist()
+
+
+def golden_probes(track: Track, points: list[list[float]], positions: list[list[float]]) -> dict:
+    """What the reference answers at the probes."""
+    d, s, valid, ux, uy = project_with_tangent(track, np.array(points))
+    projection = [
+        [float(d[i]), float(s[i]), float(ux[i]), float(uy[i])] if valid[i] else None
+        for i in range(len(points))
+    ]
+    return {
+        "points": points,
+        "projection_columns": ["d", "s", "ux", "uy"],
+        "projection": projection,
+        "positions": positions,
+        "pose_columns": ["x", "y", "direction"],
+        "poses": [list(pose_at(track, s, d)) for s, d in positions],
+    }
+
+
+def _write(path: Path, data: dict) -> None:
+    path.write_text(json.dumps(data, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
+
+
+def main() -> int:
+    GOLDEN_DIR.mkdir(parents=True, exist_ok=True)
+    config = config_to_dict(SimConfig())
+    (GOLDEN_DIR / "config.json").write_text(
+        json.dumps(config, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
+    )
+    for name, (seed, rmin_range) in RUNS.items():
+        track = generate_track(seed, rmin_range)
+        rollout = golden_rollout(track, golden_commands(track))
+        rollout["track"] = f"track-{name}.json"
+        _write(GOLDEN_DIR / f"track-{name}.json", track_to_json(track))
+        _write(GOLDEN_DIR / f"rollout-{name}.json", rollout)
+        probes = golden_probes(track, *golden_probe_points(track))
+        probes["track"] = rollout["track"]
+        _write(GOLDEN_DIR / f"probes-{name}.json", probes)
+        known = np.mean([p is not None for p in probes["projection"]])
+        d = np.array(rollout["states"])[:, 6]
+        print(
+            f"{name}: track {seed}, {track.length:.0f} m, {len(track.points)} points, "
+            f"off road {np.mean(rollout['off_road']):.0%}, "
+            f"unknown {1 - np.mean(rollout['valid']):.0%}, d from {d.min():.1f} to {d.max():.1f}, "
+            f"probes on the map {known:.0%}"
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
