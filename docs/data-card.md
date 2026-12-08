@@ -61,9 +61,10 @@ measured on these frames, not on the split as a whole. The baseline reports
 its line for them separately (`by_range` in its run record). `test_novel` has
 more episodes than `test_known` for this reason.
 
-Tracks of the novel range also differ in a second way: they are shorter on
-average (`track_length_mean` in the summary). A difference between the two
-test splits measured over all frames mixes both effects.
+Tracks of the novel range also differ in two further ways: they are shorter
+on average, and they are driven more slowly (`track_length_mean` and
+`speed_mean` in the summary). A difference between the two test splits
+measured over all frames mixes all of these effects.
 
 ## Kinds of drivers
 
@@ -104,18 +105,28 @@ shard was built from committed code. The checks are listed at the top of
 What the guard does not do: it does not render the images between the first
 and the last one of an episode again. These are covered by the checksums in
 the manifest. Building a split a second time on the same kind of machine
-and comparing the content checksums checks all of them.
+and comparing the content checksums checks all of them. `python
+tools/compare_builds.py` makes this comparison field by field and writes a
+run record of kind `build-comparison`; the comparisons that were made are
+under `results/checks/`.
 
 A dataset is used only after the guard has passed. The baseline command
 refuses data whose manifest is not named in the summary of a guard run that
 passed.
 
+The summary identifies a split in two ways. `manifest_sha256` is the checksum
+of its manifest file, which also names where and from which commit the split
+was built. `content_sha256` covers the stored arrays only and is the same for
+every build with the same content. Under `checked` the summary names the
+commit, the platform and the time of the guard run.
+
 ## Numbers
 
 This card carries no numbers by hand. Episodes, frames, the share of each
 kind of driver, the share of frames beside the road, the share of takeover
-steps, the share of frames in the novel range, the range of the tightest
-radius, the lengths of the tracks, the checksums of the manifests and the
+steps overall and per kind of driver, the share of frames in the novel range,
+the range of the tightest radius, the lengths of the tracks, the range of the
+track seeds, the checksums of the manifests and of the content and the
 commits, platforms and versions of the build are in
 `data_cards/v1.summary.json`, which the guard writes for the built dataset.
 
@@ -133,8 +144,11 @@ commits, platforms and versions of the build are in
   it. Farther out, where two parts of the track are about equally near, `d`
   can exceed the shortest distance by up to one cell of the lookup grid
   (`index_cell` in `src/dwm/sim/config.py`).
-- A vehicle that stands produces pairs of equal frames. The baseline reports
+- A vehicle that stands produces pairs of equal frames. The baselines report
   their share and a mean without them.
+- The image size and the number of episodes are first choices. Whether they
+  are enough is tried when the first model is trained. A change of either
+  gives a new dataset version, not a change of this one.
 - Takeover steps come from a controller without noise and are a large part
   of the `random` episodes.
 - Checksums hold per platform. The manifest carries one checksum of each
@@ -144,8 +158,9 @@ commits, platforms and versions of the build are in
   build on Windows therefore differs from a build on Linux in the last digit
   of some stored numbers and in single pixels of a few images, while all
   flags, track seeds and kinds of drivers are the same. The guard compares
-  with tolerances for this reason. The log entry of stage 1 has the measured
-  differences.
+  with tolerances for this reason. The measured differences are in the run
+  records under `results/checks/` and are read in the log entries
+  `docs/log/0001-stage-1-world.md` and `docs/log/0002-stage-1-review.md`.
 
 ## License
 

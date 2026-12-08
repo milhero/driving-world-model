@@ -11,14 +11,19 @@ its errors, and how both hold up on track properties never seen in training.
 
 ## Status
 
-Stage 1 complete: the simulator and its browser port agree within the stated
-tolerance, dataset v1 is built and has passed its guard, and the
-copy-last-frame baseline is measured on it. The log entry
-`docs/log/0001-stage-1-world.md` has the details. No model yet.
+The work proceeds in stages. Built so far is stage 1: the simulator, its
+TypeScript port, dataset v1 and two baselines that use no model. The port
+agrees with the Python reference within the stated tolerance when both are
+run by the test suites, the port under Node. Agreement in the engines of
+actual browsers has not been tested yet. Dataset v1 has passed its guard. The
+log entries `docs/log/0001-stage-1-world.md` and
+`docs/log/0002-stage-1-review.md` have the details; the second corrects and
+extends the first. No model yet.
 
 ## Where things are
 
-- `HYPOTHESES.md`: hypotheses, registered before the first measurement run.
+- `HYPOTHESES.md`: hypotheses, to be registered before the first run that
+  measures a world model, and what is known before that.
 - `docs/log/`: dated experiment log.
 - `docs/data-card.md`: where the data comes from and what it contains.
 - `data_cards/`: the numbers of each built dataset, written by the guard.
@@ -56,18 +61,23 @@ on purpose.
 
 ## Reproducing
 
-One command reruns the data path in small on any machine: it builds a few
-episodes of every split from their seeds, checks them with the guard and
-computes the copy-last-frame baseline.
+One command reruns the data path in small: it builds a few episodes of every
+split from their seeds, checks them with the guard, computes both baselines
+and compares the numbers with stored ones.
 
 ```
 python tools/reproduce_small.py
 ```
 
+The stored numbers were written on Linux. Another operating system gives
+numbers that differ in the last digit, so the comparison allows a small
+tolerance, named at the top of the tool. The run has been checked on Linux
+and on Windows 11, both x86-64. Other platforms have not been tried.
+
 The full dataset is built with `python -m dwm.data.build`, checked with
 `python -m dwm.data.guard` and measured with `python -m dwm.bench.baselines`.
-`docs/data-card.md` describes the data, and the log entry of stage 1 lists
-the exact commands.
+`docs/data-card.md` describes the data, and the log entries list the exact
+commands.
 
 ## License
 

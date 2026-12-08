@@ -1,9 +1,12 @@
 // The browser port against the golden files written by the Python reference
 // (tools/export_golden.py). The tolerances are the ones the Python simulator
 // is held to in tests/test_golden.py.
+//
+// With the environment variable DWM_PARITY_OUT set, the differences that were
+// measured are written to that file as JSON (see tools/record_port_parity.py).
 
-import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { readFileSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, it } from "vitest";
 
 import { Camera } from "../src/camera.ts";
 import { DEFAULT_CONFIG } from "../src/config.ts";
@@ -40,6 +43,23 @@ interface Probes {
   positions: [number, number][];
   poses: [number, number, number][];
 }
+
+// What the tests measured, for the run record.
+const measured = {
+  runtime: {
+    node: process.versions.node,
+    v8: process.versions.v8,
+    platform: process.platform,
+    arch: process.arch,
+  },
+  rollouts: {} as Record<string, Record<string, number>>,
+  probes: {} as Record<string, Record<string, number>>,
+};
+
+afterAll(() => {
+  const out = process.env["DWM_PARITY_OUT"];
+  if (out) writeFileSync(out, JSON.stringify(measured));
+});
 
 function load(name: string): unknown {
   return JSON.parse(readFileSync(new URL(name, GOLDEN), "utf8"));
@@ -149,24 +169,43 @@ describe.each(ROLLOUTS)("golden rollout %s", (name) => {
 
   it("reproduces every recorded number", () => {
     expect(states.length).toBe(stored.commands.length + 1);
-    expect(largestDifference(states, stored.states)).toBeLessThanOrEqual(STATE_TOLERANCE);
+    const worst = largestDifference(states, stored.states);
+    expect(worst).toBeLessThanOrEqual(STATE_TOLERANCE);
     expect(offRoad).toEqual(stored.off_road);
     expect(valid).toEqual(stored.valid);
     expect(sameAsState).toBe(true);
+    measured.rollouts[name] = {
+      ...measured.rollouts[name],
+      steps: stored.commands.length,
+      largest_state_difference: worst,
+    };
   });
 
   it("reproduces the images", () => {
     const [height, width, channels] = stored.image_shape;
     expect(Object.keys(stored.images).length).toBeGreaterThanOrEqual(8);
+    let differing = 0; // images with any difference
+    let mostTouched = 0; // largest number of differing pixels in one image
+    let mostAbove = 0; // largest number of pixels that differ by more than the step
     for (const [step, want] of wantedImages(stored)) {
       const got = images.get(step)!;
       expect(want.length).toBe(height * width * channels);
       const label = `image of step ${step}`;
-      expect(pixelsOff(got, want, PIXEL_STEP), label).toBeLessThanOrEqual(PIXELS_ALLOWED);
-      expect(pixelsOff(got, want, 0), label).toBeLessThanOrEqual(
-        PIXELS_TOUCHED_SHARE * height * width,
-      );
+      const above = pixelsOff(got, want, PIXEL_STEP);
+      const touched = pixelsOff(got, want, 0);
+      expect(above, label).toBeLessThanOrEqual(PIXELS_ALLOWED);
+      expect(touched, label).toBeLessThanOrEqual(PIXELS_TOUCHED_SHARE * height * width);
+      if (touched > 0) differing++;
+      mostTouched = Math.max(mostTouched, touched);
+      mostAbove = Math.max(mostAbove, above);
     }
+    measured.rollouts[name] = {
+      ...measured.rollouts[name],
+      images: Object.keys(stored.images).length,
+      images_differing: differing,
+      pixels_differing_max: mostTouched,
+      pixels_above_step_max: mostAbove,
+    };
   });
 });
 
@@ -208,7 +247,8 @@ describe.each(RUNS)("the %s track", (name) => {
     const lastSegment = track.sAt[track.count - 1]!;
     expect(want.filter((p) => p[1]! > lastSegment).length).toBeGreaterThanOrEqual(SEAM_PROBES);
     expect(noFootPoint).toBeGreaterThanOrEqual(name === "novel" ? 30 : 0);
-    expect(largestDifference(got, want)).toBeLessThanOrEqual(STATE_TOLERANCE);
+    const worstProjection = largestDifference(got, want);
+    expect(worstProjection).toBeLessThanOrEqual(STATE_TOLERANCE);
     const alongTheSeam = probes.positions.filter(([s]) => {
       const lap = s - track.length * Math.floor(s / track.length);
       return lap > lastSegment;
@@ -221,7 +261,13 @@ describe.each(RUNS)("the %s track", (name) => {
       const pose = poseAt(track, s, d);
       return [pose.x, pose.y, pose.direction];
     });
-    expect(largestDifference(poses, probes.poses)).toBeLessThanOrEqual(STATE_TOLERANCE);
+    const worstPose = largestDifference(poses, probes.poses);
+    expect(worstPose).toBeLessThanOrEqual(STATE_TOLERANCE);
+    measured.probes[name] = {
+      points: probes.points.length,
+      positions: probes.positions.length,
+      largest_difference: Math.max(worstProjection, worstPose),
+    };
   });
 
   it("does not know the track far outside of the grid", () => {
