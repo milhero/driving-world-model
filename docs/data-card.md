@@ -12,7 +12,9 @@ episode is fully determined by three things: the code, identified by the
 version hash in the manifest, the plan of the episode (`splits.episode_plan`:
 track seed, kind of driver, seed of the random streams) and the constants in
 `src/dwm/data/splits.py` and `src/dwm/sim/config.py`. A rebuild from the same
-code gives the same data.
+code on the same kind of machine gives the same data bit for bit. On another
+operating system the numbers can differ in their last digit, see the known
+limits.
 
 One episode holds, per step, the driver view, the command that was applied,
 the true state of the vehicle relative to the track and the curvature of the
@@ -101,8 +103,8 @@ shard was built from committed code. The checks are listed at the top of
 
 What the guard does not do: it does not render the images between the first
 and the last one of an episode again. These are covered by the checksums in
-the manifest. Building a split a second time and comparing the content
-checksums checks all of them.
+the manifest. Building a split a second time on the same kind of machine
+and comparing the content checksums checks all of them.
 
 A dataset is used only after the guard has passed. The baseline command
 refuses data whose manifest is not named in the summary of a guard run that
@@ -135,10 +137,15 @@ commits, platforms and versions of the build are in
   their share and a mean without them.
 - Takeover steps come from a controller without noise and are a large part
   of the `random` episodes.
-- File checksums hold per platform. They depend on the compression library
-  and on the last bit of floating point results. The manifest also carries a
-  checksum over the uncompressed content of each shard, and it names the
-  platform of every shard and the numpy version of the build.
+- Checksums hold per platform. The manifest carries one checksum of each
+  file and one of its uncompressed content, and it names the platform of
+  every shard and the numpy version of the build. Mathematical functions of
+  different operating systems differ in the last bit of some results. A
+  build on Windows therefore differs from a build on Linux in the last digit
+  of some stored numbers and in single pixels of a few images, while all
+  flags, track seeds and kinds of drivers are the same. The guard compares
+  with tolerances for this reason. The log entry of stage 1 has the measured
+  differences.
 
 ## License
 

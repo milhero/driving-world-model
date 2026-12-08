@@ -1,0 +1,318 @@
+{
+  "config": {
+    "dataset_version": "v1",
+    "episodes": 300,
+    "guard_summary_sha256": "7ebfe213ce35720902111e499f8adedd279421ef4826d660ac5c47b869e42767",
+    "horizons": [
+      1,
+      2,
+      5,
+      10,
+      20,
+      50
+    ],
+    "sim_version_hash": "9131afda74a8eedec35706e823da67bdd2abb79db89f729fcdf03926bd2ae964",
+    "split": "test_novel"
+  },
+  "created_utc": "2026-12-08T19:32:49Z",
+  "data_manifest_sha256": "0dfa19bf2263465fe2bbb9c0b0da84084b8cd0adb05d4b0e54a835ad86b41f56",
+  "duration_s": 10.161,
+  "git_commit": "33ee41c2d1f61dba307aaac5d17fd476b6e98ffd",
+  "git_dirty": false,
+  "kind": "baseline-copy-last-frame",
+  "metrics": {
+    "1": {
+      "by_driver": {
+        "pursuit": {
+          "identical_share": 0.0,
+          "n": 36000,
+          "n_changed": 36000,
+          "psnr_mean": 30.832845435244252,
+          "psnr_mean_changed": 30.832845435244252
+        },
+        "random": {
+          "identical_share": 0.025,
+          "n": 9000,
+          "n_changed": 8775,
+          "psnr_mean": 32.152281215635945,
+          "psnr_mean_changed": 30.41259611860096
+        },
+        "recovery": {
+          "identical_share": 0.0,
+          "n": 15000,
+          "n_changed": 15000,
+          "psnr_mean": 30.133617587160217,
+          "psnr_mean_changed": 30.133617587160217
+        }
+      },
+      "by_range": {
+        "known": {
+          "identical_share": 0.003861935795317403,
+          "n": 53859,
+          "n_changed": 53651,
+          "psnr_mean": 30.829340468616707,
+          "psnr_mean_changed": 30.561172173850014
+        },
+        "novel": {
+          "identical_share": 0.002768278781957336,
+          "n": 6141,
+          "n_changed": 6124,
+          "psnr_mean": 31.089363640725075,
+          "psnr_mean_changed": 30.898070234763665
+        }
+      },
+      "identical_share": 0.00375,
+      "n": 60000,
+      "n_changed": 59775,
+      "psnr_mean": 30.855953840281995,
+      "psnr_mean_changed": 30.595687669040895,
+      "psnr_median": 29.912050606509936,
+      "psnr_std": 6.985639804878009
+    },
+    "10": {
+      "by_driver": {
+        "pursuit": {
+          "identical_share": 0.0,
+          "n": 34380,
+          "n_changed": 34380,
+          "psnr_mean": 22.677659524402813,
+          "psnr_mean_changed": 22.677659524402813
+        },
+        "random": {
+          "identical_share": 0.010238510762070972,
+          "n": 8595,
+          "n_changed": 8507,
+          "psnr_mean": 26.032669964122697,
+          "psnr_mean_changed": 25.26752067022858
+        },
+        "recovery": {
+          "identical_share": 0.0,
+          "n": 14325,
+          "n_changed": 14325,
+          "psnr_mean": 22.56894443729893,
+          "psnr_mean_changed": 22.56894443729893
+        }
+      },
+      "by_range": {
+        "known": {
+          "identical_share": 0.0016334785314250156,
+          "n": 51424,
+          "n_changed": 51340,
+          "psnr_mean": 23.210141649665943,
+          "psnr_mean_changed": 23.08450183467903
+        },
+        "novel": {
+          "identical_share": 0.0006807351940095302,
+          "n": 5876,
+          "n_changed": 5872,
+          "psnr_mean": 22.660064272036898,
+          "psnr_mean_changed": 22.607380392113225
+        }
+      },
+      "identical_share": 0.0015357766143106457,
+      "n": 57300,
+      "n_changed": 57212,
+      "psnr_mean": 23.153732318584822,
+      "psnr_mean_changed": 23.035532088633683,
+      "psnr_median": 21.814576842841227,
+      "psnr_std": 4.831172118126456
+    },
+    "2": {
+      "by_driver": {
+        "pursuit": {
+          "identical_share": 0.0,
+          "n": 35820,
+          "n_changed": 35820,
+          "psnr_mean": 26.699648681148286,
+          "psnr_mean_changed": 26.699648681148286
+        },
+        "random": {
+          "identical_share": 0.022780569514237858,
+          "n": 8955,
+          "n_changed": 8751,
+          "psnr_mean": 29.980308994914015,
+          "psnr_mean_changed": 28.348036458628155
+        },
+        "recovery": {
+          "identical_share": 0.0,
+          "n": 14925,
+          "n_changed": 14925,
+          "psnr_mean": 26.22615380313484,
+          "psnr_mean_changed": 26.22615380313484
+        }
+      },
+      "by_range": {
+        "known": {
+          "identical_share": 0.0035455037414394747,
+          "n": 53589,
+          "n_changed": 53399,
+          "psnr_mean": 27.0536179547803,
+          "psnr_mean_changed": 26.794066042036764
+        },
+        "novel": {
+          "identical_share": 0.002290950744558992,
+          "n": 6111,
+          "n_changed": 6097,
+          "psnr_mean": 27.246620150753195,
+          "psnr_mean_changed": 27.07956302136342
+        }
+      },
+      "identical_share": 0.003417085427135678,
+      "n": 59700,
+      "n_changed": 59496,
+      "psnr_mean": 27.073374008709784,
+      "psnr_mean_changed": 26.823323052305604,
+      "psnr_median": 25.80448235823028,
+      "psnr_std": 6.444846019467317
+    },
+    "20": {
+      "by_driver": {
+        "pursuit": {
+          "identical_share": 0.0,
+          "n": 32580,
+          "n_changed": 32580,
+          "psnr_mean": 21.83729605897054,
+          "psnr_mean_changed": 21.83729605897054
+        },
+        "random": {
+          "identical_share": 0.002823818293431553,
+          "n": 8145,
+          "n_changed": 8122,
+          "psnr_mean": 23.74708821969906,
+          "psnr_mean_changed": 23.531154093751393
+        },
+        "recovery": {
+          "identical_share": 0.0,
+          "n": 13575,
+          "n_changed": 13575,
+          "psnr_mean": 21.79426593260258,
+          "psnr_mean_changed": 21.79426593260258
+        }
+      },
+      "by_range": {
+        "known": {
+          "identical_share": 0.0004719788225154419,
+          "n": 48731,
+          "n_changed": 48708,
+          "psnr_mean": 22.14691258433406,
+          "psnr_mean_changed": 22.110150224751234
+        },
+        "novel": {
+          "identical_share": 0.0,
+          "n": 5569,
+          "n_changed": 5569,
+          "psnr_mean": 21.816322865614307,
+          "psnr_mean_changed": 21.816322865614307
+        }
+      },
+      "identical_share": 0.00042357274401473295,
+      "n": 54300,
+      "n_changed": 54277,
+      "psnr_mean": 22.11300735148783,
+      "psnr_mean_changed": 22.080002564360395,
+      "psnr_median": 21.280081283595884,
+      "psnr_std": 3.3301379651806275
+    },
+    "5": {
+      "by_driver": {
+        "pursuit": {
+          "identical_share": 0.0,
+          "n": 35280,
+          "n_changed": 35280,
+          "psnr_mean": 23.17840503854771,
+          "psnr_mean_changed": 23.17840503854771
+        },
+        "random": {
+          "identical_share": 0.017233560090702947,
+          "n": 8820,
+          "n_changed": 8668,
+          "psnr_mean": 27.767521559583205,
+          "psnr_mean_changed": 26.500869884116735
+        },
+        "recovery": {
+          "identical_share": 0.0,
+          "n": 14700,
+          "n_changed": 14700,
+          "psnr_mean": 23.001138733754473,
+          "psnr_mean_changed": 23.001138733754473
+        }
+      },
+      "by_range": {
+        "known": {
+          "identical_share": 0.0027095136138848364,
+          "n": 52777,
+          "n_changed": 52634,
+          "psnr_mean": 23.8397482659395,
+          "psnr_mean_changed": 23.632830380200804
+        },
+        "novel": {
+          "identical_share": 0.0014942719574962643,
+          "n": 6023,
+          "n_changed": 6014,
+          "psnr_mean": 23.670930611022506,
+          "psnr_mean_changed": 23.556703536778947
+        }
+      },
+      "identical_share": 0.0025850340136054422,
+      "n": 58800,
+      "n_changed": 58648,
+      "psnr_mean": 23.822455940504724,
+      "psnr_mean_changed": 23.625024029833543,
+      "psnr_median": 22.62943477795067,
+      "psnr_std": 5.4029380850666495
+    },
+    "50": {
+      "by_driver": {
+        "pursuit": {
+          "identical_share": 0.0,
+          "n": 27180,
+          "n_changed": 27180,
+          "psnr_mean": 21.537782670513632,
+          "psnr_mean_changed": 21.537782670513632
+        },
+        "random": {
+          "identical_share": 0.0,
+          "n": 6795,
+          "n_changed": 6795,
+          "psnr_mean": 22.70664717038424,
+          "psnr_mean_changed": 22.70664717038424
+        },
+        "recovery": {
+          "identical_share": 0.0,
+          "n": 11325,
+          "n_changed": 11325,
+          "psnr_mean": 21.58117820451265,
+          "psnr_mean_changed": 21.58117820451265
+        }
+      },
+      "by_range": {
+        "known": {
+          "identical_share": 0.0,
+          "n": 40674,
+          "n_changed": 40674,
+          "psnr_mean": 21.766101955335547,
+          "psnr_mean_changed": 21.766101955335547
+        },
+        "novel": {
+          "identical_share": 0.0,
+          "n": 4626,
+          "n_changed": 4626,
+          "psnr_mean": 21.35343984913727,
+          "psnr_mean_changed": 21.35343984913727
+        }
+      },
+      "identical_share": 0.0,
+      "n": 45300,
+      "n_changed": 45300,
+      "psnr_mean": 21.72396122899397,
+      "psnr_mean_changed": 21.72396122899397,
+      "psnr_median": 21.11941129747355,
+      "psnr_std": 2.4092590409255923
+    }
+  },
+  "numpy": "2.5.5",
+  "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "schema_version": 1,
+  "seed": null
+}

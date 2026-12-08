@@ -34,7 +34,8 @@ any data. Numbers are compared with a small tolerance and images with the one
 of the golden rollouts, because a build on another kind of machine may differ
 in the last digit. The images between the first and the last one of an episode
 are covered by the checksums, not by rendering them again; building the part a
-second time and comparing ``content_sha256`` checks all of them.
+second time on the same kind of machine and comparing ``content_sha256`` checks
+all of them.
 
 The summary holds, for every part, the numbers that the data card refers to.
 """

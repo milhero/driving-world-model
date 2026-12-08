@@ -11,14 +11,18 @@ its errors, and how both hold up on track properties never seen in training.
 
 ## Status
 
-Stage 1 in progress: the simulator, its browser port, the dataset builder
-with its guard and the copy-last-frame baseline exist. No model yet.
+Stage 1 complete: the simulator and its browser port agree within the stated
+tolerance, dataset v1 is built and has passed its guard, and the
+copy-last-frame baseline is measured on it. The log entry
+`docs/log/0001-stage-1-world.md` has the details. No model yet.
 
 ## Where things are
 
 - `HYPOTHESES.md`: hypotheses, registered before the first measurement run.
 - `docs/log/`: dated experiment log.
 - `docs/data-card.md`: where the data comes from and what it contains.
+- `data_cards/`: the numbers of each built dataset, written by the guard.
+- `results/`: run records, one file per measurement.
 - `STYLE.md`: writing rules for everything in this repository.
 - `src/dwm/sim/`: the simulator, the ground truth of the project.
 - `src/dwm/data/`: data-collection drivers, splits, dataset builder and guard.
@@ -60,8 +64,10 @@ computes the copy-last-frame baseline.
 python tools/reproduce_small.py
 ```
 
-The full dataset is built with `python -m dwm.data.build`, see
-`docs/data-card.md`.
+The full dataset is built with `python -m dwm.data.build`, checked with
+`python -m dwm.data.guard` and measured with `python -m dwm.bench.baselines`.
+`docs/data-card.md` describes the data, and the log entry of stage 1 lists
+the exact commands.
 
 ## License
 

@@ -1,0 +1,155 @@
+{
+  "findings": [],
+  "notes": [],
+  "ok": true,
+  "splits": {
+    "test_known": {
+      "built": {
+        "clean": true,
+        "commits": [
+          "ec7a02787f9e1a8071c34376f2e8813f511f5a4e"
+        ],
+        "numpy": "2.5.5",
+        "platforms": [
+          "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39"
+        ],
+        "pythons": [
+          "3.12.3"
+        ]
+      },
+      "dataset_version": "v1",
+      "driver_share": {
+        "pursuit": 0.6,
+        "random": 0.15,
+        "recovery": 0.25
+      },
+      "episodes": 100,
+      "episodes_in_novel_range": 0,
+      "frames": 20100,
+      "invalid_share": 0.001294,
+      "manifest_sha256": "87e5b36c8c28d9f14395689cc5b5b620f854c39bcb849b030f3d42d0fa3b5329",
+      "novel_range_frame_share": 0.0,
+      "off_road_share": 0.078159,
+      "r_min_largest": 57.364,
+      "r_min_smallest": 31.142,
+      "sim_version_hash": "9131afda74a8eedec35706e823da67bdd2abb79db89f729fcdf03926bd2ae964",
+      "speed_mean": 12.142548,
+      "takeover_share": 0.07025,
+      "track_length_longest": 2823.7,
+      "track_length_mean": 1689.3,
+      "track_length_shortest": 902.9,
+      "tracks": 20
+    },
+    "test_novel": {
+      "built": {
+        "clean": true,
+        "commits": [
+          "ec7a02787f9e1a8071c34376f2e8813f511f5a4e"
+        ],
+        "numpy": "2.5.5",
+        "platforms": [
+          "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39"
+        ],
+        "pythons": [
+          "3.12.3"
+        ]
+      },
+      "dataset_version": "v1",
+      "driver_share": {
+        "pursuit": 0.6,
+        "random": 0.15,
+        "recovery": 0.25
+      },
+      "episodes": 300,
+      "episodes_in_novel_range": 199,
+      "frames": 60300,
+      "invalid_share": 0.000149,
+      "manifest_sha256": "0dfa19bf2263465fe2bbb9c0b0da84084b8cd0adb05d4b0e54a835ad86b41f56",
+      "novel_range_frame_share": 0.102354,
+      "off_road_share": 0.081376,
+      "r_min_largest": 24.856,
+      "r_min_smallest": 15.102,
+      "sim_version_hash": "9131afda74a8eedec35706e823da67bdd2abb79db89f729fcdf03926bd2ae964",
+      "speed_mean": 10.296117,
+      "takeover_share": 0.0695,
+      "track_length_longest": 2198.8,
+      "track_length_mean": 864.2,
+      "track_length_shortest": 430.7,
+      "tracks": 30
+    },
+    "train": {
+      "built": {
+        "clean": true,
+        "commits": [
+          "ec7a02787f9e1a8071c34376f2e8813f511f5a4e"
+        ],
+        "numpy": "2.5.5",
+        "platforms": [
+          "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39"
+        ],
+        "pythons": [
+          "3.12.3"
+        ]
+      },
+      "dataset_version": "v1",
+      "driver_share": {
+        "pursuit": 0.6,
+        "random": 0.15,
+        "recovery": 0.25
+      },
+      "episodes": 2000,
+      "episodes_in_novel_range": 0,
+      "frames": 402000,
+      "invalid_share": 0.000614,
+      "manifest_sha256": "b9a2bb3611dfe0c19ad600b325def77912486e98560e92476d0f6644acbaa42a",
+      "novel_range_frame_share": 0.0,
+      "off_road_share": 0.08801,
+      "r_min_largest": 59.893,
+      "r_min_smallest": 30.211,
+      "sim_version_hash": "9131afda74a8eedec35706e823da67bdd2abb79db89f729fcdf03926bd2ae964",
+      "speed_mean": 11.788463,
+      "takeover_share": 0.075133,
+      "track_length_longest": 2978.7,
+      "track_length_mean": 1808.6,
+      "track_length_shortest": 566.6,
+      "tracks": 200
+    },
+    "val": {
+      "built": {
+        "clean": true,
+        "commits": [
+          "ec7a02787f9e1a8071c34376f2e8813f511f5a4e"
+        ],
+        "numpy": "2.5.5",
+        "platforms": [
+          "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39"
+        ],
+        "pythons": [
+          "3.12.3"
+        ]
+      },
+      "dataset_version": "v1",
+      "driver_share": {
+        "pursuit": 0.6,
+        "random": 0.15,
+        "recovery": 0.25
+      },
+      "episodes": 100,
+      "episodes_in_novel_range": 0,
+      "frames": 20100,
+      "invalid_share": 0.0001,
+      "manifest_sha256": "52d3bb5c7c49998b914df0d5323626f1171282b88cd51c7a56671a3ae1218085",
+      "novel_range_frame_share": 0.0,
+      "off_road_share": 0.084428,
+      "r_min_largest": 59.903,
+      "r_min_smallest": 30.709,
+      "sim_version_hash": "9131afda74a8eedec35706e823da67bdd2abb79db89f729fcdf03926bd2ae964",
+      "speed_mean": 11.647803,
+      "takeover_share": 0.07475,
+      "track_length_longest": 2979.9,
+      "track_length_mean": 1739.5,
+      "track_length_shortest": 648.6,
+      "tracks": 20
+    }
+  }
+}
