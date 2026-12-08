@@ -37,3 +37,33 @@ def test_unknown_schema_is_rejected(tmp_path):
     p.write_text(json.dumps({"schema_version": 99}))
     with pytest.raises(ValueError):
         read_run_record(p)
+
+
+def test_values_that_are_not_finite_are_written_as_text(tmp_path):
+    metrics = {"loss": float("nan"), "best": [1.0, float("inf")], "worst": -float("inf")}
+    p = write_run_record(tmp_path, "unit-test", {"lr": float("inf")}, 0, metrics, None, time.time())
+    text = p.read_text(encoding="utf-8")
+    r = json.loads(text, parse_constant=lambda name: pytest.fail(f"not strict JSON: {name}"))
+    assert r["metrics"] == {"loss": "nan", "best": [1.0, "inf"], "worst": "-inf"}
+    assert r["config"] == {"lr": "inf"}
+
+
+def test_kind_must_be_a_plain_name(tmp_path):
+    for bad in ("../escape", "a/b", "", "Has Space", "x.json"):
+        with pytest.raises(ValueError):
+            write_run_record(tmp_path / "out", bad, {}, None, {}, None, time.time())
+    assert not (tmp_path / "escape").exists() and not list(tmp_path.rglob("*.json"))
+
+
+def test_code_outside_of_a_checkout_records_no_commit(tmp_path, monkeypatch):
+    # An installed copy of the package may lie inside some other repository. The commit
+    # of that repository says nothing about the code that ran.
+    from dwm import runs
+
+    copy = tmp_path / "site-packages" / "dwm" / "runs.py"
+    copy.parent.mkdir(parents=True)
+    copy.write_text("")
+    monkeypatch.setattr(runs, "_SOURCE_FILE", copy)
+    p = write_run_record(tmp_path / "out", "unit-test", {}, None, {}, None, time.time())
+    r = read_run_record(p)
+    assert r["git_commit"] is None and r["git_dirty"] is None and "nogit" in p.name

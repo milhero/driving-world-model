@@ -20,8 +20,16 @@ from dwm.sim.vehicle import VehicleState
 
 
 def wrap_half(x: float, period: float) -> float:
-    """``x`` shifted by whole periods into (-period / 2, period / 2]."""
-    return -(-x - period * math.floor((-x + period / 2.0) / period))
+    """``x`` shifted by whole periods into (-period / 2, period / 2].
+
+    The two comparisons at the end catch the rare inputs for which rounding
+    puts the result a hair outside of the interval.
+    """
+    half = period / 2.0
+    r = -(-x - period * math.floor((-x + half) / period))
+    if r > half or r <= -half:
+        return half
+    return r
 
 
 @dataclass(frozen=True, eq=False)
@@ -62,14 +70,19 @@ class World:
         """Places the vehicle at distance ``s`` with lateral offset ``d``.
 
         ``d=None`` means the centre of the driving lane. ``s`` may be any
-        number; the returned distance keeps its lap count.
+        finite number; the returned distance keeps its lap count. Where the
+        track is unknown the observation reports the pose as given here.
         """
         if d is None:
             d = self.track.params.lane_center
+        s, d, heading_error, speed = float(s), float(d), float(heading_error), float(speed)
+        if not all(math.isfinite(v) for v in (s, d, heading_error, speed)):
+            raise ValueError("reset needs finite numbers")
         x, y, direction = pose_at(self.track, s, d)
-        speed = min(max(float(speed), 0.0), self.config.vehicle.max_speed)
+        speed = min(max(speed, 0.0), self.config.vehicle.max_speed)
         self._state = VehicleState(x, y, direction + heading_error, speed, 0.0)
-        self._s, self._d, self._heading_error = float(s), float(d), 0.0
+        self._s, self._d = s, d
+        self._heading_error = wrap_half(heading_error, math.tau)
         return self._observe()
 
     def step(self, steer_cmd: float, accel_cmd: float) -> Observation:

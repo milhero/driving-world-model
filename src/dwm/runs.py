@@ -8,7 +8,9 @@ and the configuration next to the measured values.
 from __future__ import annotations
 
 import json
+import math
 import platform
+import re
 import subprocess
 import time
 from datetime import UTC, datetime
@@ -17,17 +19,40 @@ from pathlib import Path
 import numpy
 
 SCHEMA_VERSION = 1
-_REPO_DIR = Path(__file__).resolve().parent
+_SOURCE_FILE = Path(__file__).resolve()
+_KIND = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
 def _git(*args: str) -> str | None:
+    """Output of a git command in the checkout this code is tracked in, else None."""
     try:
+        # Only a repository that tracks this very file describes the code that runs. An
+        # installed copy inside some other checkout must not borrow that checkout's commit.
+        subprocess.run(
+            ["git", "ls-files", "--error-unmatch", _SOURCE_FILE.name],
+            cwd=_SOURCE_FILE.parent, check=True, capture_output=True,
+        )
         out = subprocess.run(
-            ["git", *args], cwd=_REPO_DIR, check=True, capture_output=True, text=True
+            ["git", *args], cwd=_SOURCE_FILE.parent, check=True, capture_output=True, text=True
         )
     except (OSError, subprocess.CalledProcessError):
         return None
     return out.stdout.strip()
+
+
+def _strict(value):
+    """``value`` with every number that is not finite replaced by "nan", "inf" or "-inf".
+
+    JSON has no such numbers, and a file with ``NaN`` in it cannot be read
+    by a strict parser.
+    """
+    if isinstance(value, dict):
+        return {key: _strict(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_strict(item) for item in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return "nan" if math.isnan(value) else ("inf" if value > 0 else "-inf")
+    return value
 
 
 def write_run_record(
@@ -43,8 +68,11 @@ def write_run_record(
 
     ``started_at`` is the value of ``time.time()`` when the run began. The file
     name is ``<kind>-<UTC timestamp>-<commit7>.json``. An existing file is
-    never overwritten.
+    never overwritten. ``kind`` consists of lower-case letters, digits and
+    single hyphens. Numbers that are not finite are written as text.
     """
+    if not _KIND.fullmatch(kind):
+        raise ValueError(f"kind must look like 'baseline-copy-last-frame', got {kind!r}")
     now = time.time()
     commit = _git("rev-parse", "HEAD")
     status = _git("status", "--porcelain")
@@ -58,12 +86,12 @@ def write_run_record(
         "platform": platform.platform(),
         "python": platform.python_version(),
         "numpy": numpy.__version__,
-        "config": config,
+        "config": _strict(config),
         "seed": seed,
-        "metrics": metrics,
+        "metrics": _strict(metrics),
         "data_manifest_sha256": data_manifest_sha256,
     }
-    text = json.dumps(record, indent=2, sort_keys=True) + "\n"
+    text = json.dumps(record, indent=2, sort_keys=True, allow_nan=False) + "\n"
     stamp = datetime.fromtimestamp(now, UTC).strftime("%Y%m%dT%H%M%SZ")
     stem = f"{kind}-{stamp}-{commit[:7] if commit else 'nogit'}"
     out_dir = Path(out_dir)

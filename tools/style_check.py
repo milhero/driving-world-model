@@ -25,9 +25,9 @@ IGNORE_MARKER = "style: ignore"
 
 _EM_DASH = "\u2014"
 _SPACED_EN_DASH = re.compile("\\s\u2013\\s")
-_EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF]")
+_EMOJI = re.compile("[\U0001F1E6-\U0001F1FF\U0001F300-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF]")
 _FIRST_PERSON = re.compile(
-    "(?<![\\w'\u2019/])(?:I(?:['\u2019](?:m|ve|d))?|[Mm]y)(?![\\w'\u2019/])"
+    "(?<![\\w'\u2019/])(?:I(?:['\u2019](?:m|ve|d|ll))?|[Mm]y(?:self)?|[Mm]e)(?![\\w'\u2019/])"
 )
 _INLINE_CODE = re.compile(r"`[^`]*`")
 _FENCE = re.compile(r"^\s*(```|~~~)")
@@ -52,11 +52,13 @@ def find_violations(
         banned = load_banned()
     banned_patterns = [re.compile(r"(?<!\w)" + re.escape(p), re.IGNORECASE) for p in banned]
     found: list[Violation] = []
-    in_fence = False
+    fence = None  # the marker that opened the code block the line is in
     for number, line in enumerate(text.splitlines(), start=1):
-        if kind == "markdown" and _FENCE.match(line):
-            in_fence = not in_fence
+        opener = _FENCE.match(line) if kind == "markdown" else None
+        if opener and fence in (None, opener.group(1)):
+            fence = None if fence else opener.group(1)
             continue
+        in_fence = fence is not None
         if IGNORE_MARKER in line:
             continue
         excerpt = line.strip()[:80]
@@ -77,15 +79,17 @@ def find_violations(
 def checked_files(root: Path = ROOT) -> list[Path]:
     """Tracked files plus new files that are not ignored, limited to the checked types."""
     out = subprocess.run(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
-        cwd=root, check=True, capture_output=True, text=True,
-    ).stdout
-    paths = [root / name for name in out.splitlines()]
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=root, check=True, capture_output=True,
+    ).stdout.decode("utf-8")
+    paths = [root / name for name in out.split("\0") if name]
     return [p for p in paths if p.suffix in CHECKED_SUFFIXES and p.is_file()]
 
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
+    if hasattr(sys.stdout, "reconfigure"):  # an excerpt may hold what the console cannot show
+        sys.stdout.reconfigure(errors="backslashreplace")
     files = [Path(a) for a in args] if args else checked_files()
     banned = load_banned()
     count = 0

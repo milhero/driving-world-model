@@ -40,3 +40,21 @@ def test_violation_reports_line_and_excerpt():
 
 def test_ignore_marker_skips_a_line():
     assert rules("a \N{EM DASH} b  <!-- style: ignore -->") == []
+
+
+def test_more_first_person_forms_are_rejected():
+    assert rules("Later I'll train it.") == ["R5"]
+    assert rules("Later I\N{RIGHT SINGLE QUOTATION MARK}ll train it.") == ["R5"]
+    assert rules("It surprised me.") == ["R5"]
+    assert rules("The work was done by myself.") == ["R5"]
+    assert rules("The time is measured.") == []
+
+
+def test_stars_and_flags_count_as_emoji():
+    assert rules("great \N{WHITE MEDIUM STAR}") == ["R3"]
+    assert rules("made in \U0001F1E9\U0001F1EA") == ["R3"]
+
+
+def test_a_fence_is_only_closed_by_its_own_marker():
+    text = "```\n~~~\nI = 1\n```\nI wrote this.\n"
+    assert [(v.line, v.rule) for v in find_violations(text, "markdown")] == [(5, "R5")]

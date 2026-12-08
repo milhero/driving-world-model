@@ -39,6 +39,7 @@ import sys
 import time
 import zipfile
 from collections.abc import Callable, Iterable
+from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
 
@@ -47,7 +48,7 @@ import numpy as np
 import dwm
 from dwm.data import splits
 from dwm.data.drivers import initial_conditions, make_driver, rollout
-from dwm.sim.config import SimConfig, config_to_dict
+from dwm.sim.config import SimConfig, TrackParams, config_to_dict
 from dwm.sim.track import generate_track
 from dwm.sim.world import World
 
@@ -134,7 +135,7 @@ def _write_json(path: Path, data: dict) -> None:
 
 @lru_cache(maxsize=32)
 def _track(seed: int, rmin_range: tuple[float, float]):
-    return generate_track(seed, rmin_range)
+    return generate_track(seed, rmin_range, TrackParams())
 
 
 def _build_shard(job) -> dict:
@@ -185,6 +186,7 @@ def _identity(split: str, episodes: int) -> dict:
             "shard_episodes": splits.SHARD_EPISODES,
             "split": spec._asdict(),
             "sim": config_to_dict(SimConfig()),
+            "track": asdict(TrackParams()),
         },
         "episodes": episodes,
         "episode_steps": splits.EPISODE_STEPS,

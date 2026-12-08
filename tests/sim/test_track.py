@@ -142,3 +142,56 @@ def test_generation_is_fast():
     t0 = time.perf_counter()
     generate_track(21, KNOWN)
     assert time.perf_counter() - t0 < 3.0
+
+
+def distance_to_polyline(track, xy):
+    """Distance of every point to the closed centre line, segment by segment."""
+    a = track.points
+    seg = np.roll(a, -1, axis=0) - a
+    best = np.full(len(xy), np.inf)
+    for i in range(0, len(a), 500):
+        rel = xy[:, None, :] - a[None, i : i + 500, :]
+        along = (rel * seg[None, i : i + 500]).sum(-1) / (seg[i : i + 500] ** 2).sum(-1)
+        foot = np.clip(along, 0.0, 1.0)[..., None] * seg[None, i : i + 500]
+        best = np.minimum(best, np.sqrt(((rel - foot) ** 2).sum(-1)).min(axis=1))
+    return best
+
+
+def test_projection_matches_the_true_distance_on_a_tight_track():
+    t = cached(4_000_005, NOVEL)
+    rng = np.random.default_rng(1)
+    s = rng.uniform(0.0, t.length, 3000)
+    side = rng.uniform(-8.0, 8.0, 3000)
+    xy = np.array([pose_at(t, a, b)[:2] for a, b in zip(s, side, strict=True)])
+    d, s_back, valid = project(t, xy)
+    assert valid.all()
+    assert np.abs(np.abs(d) - distance_to_polyline(t, xy)).max() < 2e-3
+    assert (np.sign(d) == np.sign(side)).all()
+    gap = np.abs(s_back - s)
+    assert np.minimum(gap, t.length - gap).max() < 0.2
+
+
+def test_projection_that_does_not_settle_is_invalid():
+    # A point 16 m inside a tight bend, next to its centre of curvature. The walk along
+    # the track does not come to rest there, so there is no distance to report.
+    t = cached(4_000_005, NOVEL)
+    d, s, valid = project(t, np.array([[23.962723564367394, 85.7569478599155]]))
+    assert not valid[0] and np.isnan(d[0]) and np.isnan(s[0])
+
+
+def test_projection_is_exact_near_the_road_and_bounded_far_from_it():
+    t = cached(4_000_005, NOVEL)
+    rng = np.random.default_rng(0)
+    lo, hi = t.points.min(axis=0) - 20.0, t.points.max(axis=0) + 20.0
+    xy = rng.uniform(lo, hi, size=(200_000, 2))
+    d, _, valid = project(t, xy)
+    assert valid.sum() > 50_000
+    true = distance_to_polyline(t, xy[valid])
+    excess = np.abs(d[valid]) - true
+    # The offset is never shorter than the true distance. Within 14 m of the centre
+    # line it is the true distance. Farther out, next to the centre of a tight bend,
+    # two foot points are about equally near and the lookup grid decides between them;
+    # the offset is then at most one grid cell longer than the shortest one.
+    assert excess.min() > -1e-9
+    assert excess[true < 14.0].max() < 0.005
+    assert excess.max() < t.params.index_cell

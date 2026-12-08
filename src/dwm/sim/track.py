@@ -305,7 +305,13 @@ def project(track: Track, xy: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.nd
     """Lateral offset ``d`` (left positive), distance ``s`` in [0, length) and validity.
 
     ``xy`` has shape (M, 2). A point is invalid when the lookup grid does not
-    know a segment near it; ``d`` and ``s`` are NaN there.
+    know a segment near it, or when it lies so close to the centre of a tight
+    bend that no single foot point exists; ``d`` and ``s`` are NaN there.
+
+    Within 14 m of the centre line ``|d|`` is the distance to the line. Farther
+    out, where two parts of the line are about equally near, the foot point is
+    the one the lookup grid leads to, and ``|d|`` can exceed the shortest
+    distance by up to one grid cell.
     """
     d, s, valid, _, _ = project_with_tangent(track, xy)
     return d, s, valid
@@ -320,11 +326,15 @@ def project_with_tangent(
     1. Look up the start segment k in the grid cell of the point.
     2. Walk: with g(i) = (p - P_i) . T_i for point P_i and unit tangent T_i,
        step back while g(k) < 0, else forward while g(k + 1) >= 0, at most
-       16 steps in total.
-    3. t = g(k) / (g(k) - g(k + 1)), clamped to [0, 1] (0 if the denominator
+       16 steps in total. Indices wrap around the closed line in both
+       directions (index -1 is the last point).
+    3. The walk has come to rest when g(k) >= 0 and g(k + 1) < 0. A point for
+       which it has not come to rest after the 16 steps is invalid.
+    4. t = g(k) / (g(k) - g(k + 1)), clamped to [0, 1] (0 if the denominator
        is not positive). Foot point F = P_k + t * (P_k+1 - P_k).
-    4. Tangent at the foot point U = normalised((1 - t) * T_k + t * T_k+1).
-       d = |p - F| with the sign of U x (p - F). s = s_at[k] + t * seg_len[k].
+    5. Tangent at the foot point U = normalised((1 - t) * T_k + t * T_k+1).
+       d = |p - F| with the sign of U x (p - F). s = s_at[k] + t * seg_len[k],
+       and s - length if that reaches the track length.
     """
     xy = np.asarray(xy, dtype=np.float64).reshape(-1, 2)
     x, y = xy[:, 0], xy[:, 1]
@@ -359,6 +369,7 @@ def project_with_tangent(
             break
         k = np.where(back, (k - 1) % n, np.where(forward, k1, k))
     k1, g0, g1 = offsets(k)
+    valid = valid & (g0 >= 0.0) & (g1 < 0.0)
 
     den = g0 - g1
     safe = den > 0.0

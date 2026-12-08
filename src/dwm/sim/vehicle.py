@@ -31,6 +31,8 @@ def step(
     Commands outside [-1, 1] are clipped. A command that is not a number
     raises ``ValueError``.
     """
+    # Plain floats: a numpy scalar would otherwise decide the number type of the state.
+    steer_cmd, accel_cmd = float(steer_cmd), float(accel_cmd)
     if math.isnan(steer_cmd) or math.isnan(accel_cmd):
         raise ValueError("commands must be numbers, got NaN")
     u_s = min(max(steer_cmd, -1.0), 1.0)

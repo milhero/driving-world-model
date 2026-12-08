@@ -18,10 +18,6 @@ class TrackParams:
     min_length: float = 300.0
     max_length: float = 3000.0
     min_separation: float = 30.0  # between parts of the track that are far apart along it
-    edge_line_width: float = 0.15
-    center_line_width: float = 0.15
-    dash_period: float = 12.0
-    dash_length: float = 4.0
     index_cell: float = 1.0  # cell size of the lookup grid
     index_margin: float = 20.0  # how far from the centre line the grid knows the track
     max_attempts: int = 50
@@ -58,13 +54,22 @@ class SceneStyle:
     grass_b: tuple[int, int, int] = (62, 110, 54)
     asphalt: tuple[int, int, int] = (70, 72, 78)
     line: tuple[int, int, int] = (235, 235, 225)
+    edge_line_width: float = 0.15
+    center_line_width: float = 0.15
+    dash_period: float = 12.0  # of the centre line, fitted to the track length when drawn
+    dash_length: float = 4.0
     grass_cell: float = 4.0
     grass_fade: float = 60.0
 
 
 @dataclass(frozen=True)
 class SimConfig:
-    track: TrackParams = field(default_factory=TrackParams)
+    """Everything about the world except the track.
+
+    The geometry of a road (``TrackParams``) belongs to the track it was
+    generated with and is read from there, so that there is one source for it.
+    """
+
     vehicle: VehicleParams = field(default_factory=VehicleParams)
     camera: CameraParams = field(default_factory=CameraParams)
     scene: SceneStyle = field(default_factory=SceneStyle)

@@ -83,3 +83,38 @@ def test_wrap_half_covers_the_half_open_interval():
     assert wrap_half(-math.pi, math.tau) == math.pi
     assert wrap_half(3.0 * math.tau + 0.25, math.tau) == pytest.approx(0.25)
     assert wrap_half(-0.25, 10.0) == -0.25 and wrap_half(5.0, 10.0) == 5.0
+
+
+def test_wrap_half_never_leaves_its_interval():
+    assert wrap_half(-229.3362637120549, math.tau) <= math.pi
+    for odd in range(-41, 42, 2):
+        x = odd * math.pi
+        for _ in range(6):
+            x = math.nextafter(x, math.inf)
+        for _ in range(12):
+            x = math.nextafter(x, -math.inf)
+            assert -math.pi < wrap_half(x, math.tau) <= math.pi, x
+
+
+def test_reset_with_numpy_scalars_keeps_plain_floats():
+    w = World(T, render_images=False)
+    a = w.reset(np.float32(40.0), d=np.float32(1.0), heading_error=np.float32(0.2),
+                speed=np.float32(4.0))
+    b = World(T, render_images=False).reset(40.0, d=1.0, heading_error=float(np.float32(0.2)),
+                                            speed=4.0)
+    assert all(type(v) is float for v in (w.state.x, w.state.y, w.state.heading, w.state.speed))
+    assert (a.s, a.d, a.heading_error) == (b.s, b.d, b.heading_error)
+
+
+def test_reset_rejects_values_that_are_not_numbers():
+    w = World(T, render_images=False)
+    for bad in ({"s": math.nan}, {"s": 1.0, "d": math.nan}, {"s": 1.0, "speed": math.nan},
+                {"s": 1.0, "heading_error": math.inf}):
+        with pytest.raises(ValueError):
+            w.reset(**bad)
+
+
+def test_reset_outside_the_known_area_reports_the_given_pose():
+    o = World(T, render_images=False).reset(40.0, d=40.0, heading_error=0.7)
+    assert not o.valid and o.off_road
+    assert o.s == 40.0 and o.d == 40.0 and o.heading_error == pytest.approx(0.7)

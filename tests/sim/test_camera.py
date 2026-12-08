@@ -2,6 +2,7 @@ import time
 from dataclasses import replace
 
 import numpy as np
+import pytest
 
 from dwm.sim.camera import render
 from dwm.sim.config import CameraParams, SceneStyle, TrackParams
@@ -94,3 +95,57 @@ def test_distant_lines_change_smoothly_under_small_shifts():
     frames = [render(T, at(STRAIGHT, d=-1.75 + 0.01 * k)).astype(int) for k in range(12)]
     jumps = [np.abs(a[28:38] - b[28:38]).max() for a, b in zip(frames, frames[1:], strict=False)]
     assert max(jumps) < 12
+
+
+def test_ground_cover_counts_both_sides_of_the_road():
+    from dwm.sim.camera import ground_cover
+
+    scene = SceneStyle()
+    one = np.array([0.0])
+
+    def cover(d, wd, ws=0.01, s=0.0):
+        road, line = ground_cover(one + d, one + s, one + wd, one + ws, 600.0, 3.5, scene)
+        return float(road[0]), float(line[0])
+
+    # A footprint of 20 m across, centred on the road: 7 m of it are road, and both
+    # edge lines lie inside it. At s = 1 the centre line is painted.
+    road, line = cover(0.0, 20.0, s=1.0)
+    assert road == pytest.approx(7.0 / 20.0)
+    assert line == pytest.approx((2 * scene.edge_line_width + scene.center_line_width) / 20.0)
+    # Mirror symmetry and the plain cases.
+    assert cover(2.0, 9.0) == pytest.approx(cover(-2.0, 9.0))
+    assert cover(1.0, 0.1, s=6.0) == (1.0, 0.0)  # asphalt between the lines
+    assert cover(5.0, 0.1) == (0.0, 0.0)  # grass
+    assert cover(3.45, 0.01)[1] == pytest.approx(1.0)  # on the left edge line
+    assert cover(-3.45, 0.01)[1] == pytest.approx(1.0)  # on the right edge line
+    assert cover(0.0, 0.01, s=6.0)[1] == 0.0  # between two dashes
+    assert cover(0.0, 0.01, s=1.0)[1] == pytest.approx(1.0)  # on a dash
+
+
+def test_line_widths_belong_to_the_scene_style():
+    wide = replace(SceneStyle(), center_line_width=0.8)
+    state = at(STRAIGHT, d=0.0)
+    assert is_line(render(T, state, scene=wide)).sum() > 1.5 * is_line(render(T, state)).sum()
+    assert not hasattr(TrackParams(), "center_line_width")
+
+
+def test_left_is_left():
+    # Close to the right road edge on a straight: the edge line and the grass are in the
+    # right half of the image, the asphalt of the other lane in the left half.
+    img = render(T, at(STRAIGHT, d=-3.0)).astype(int)
+    row = img[50]
+    green = row[:, 1] > row[:, 0] + 20
+    assert green[60:].any() and not green[:48].any()
+    line_columns = np.flatnonzero(is_line(img)[50])
+    assert len(line_columns) and line_columns.min() >= 48
+
+
+def test_view_changes_smoothly_across_the_seam():
+    # The dashed line is fitted to the track length, so nothing jumps where the
+    # distance along the track starts again at zero.
+    jumps = []
+    for k in range(-40, 40):
+        a = render(T, at(T.length + 0.25 * k, d=0.0)).astype(int)
+        b = render(T, at(T.length + 0.25 * (k + 1), d=0.0)).astype(int)
+        jumps.append(np.abs(a - b).mean())
+    assert max(jumps) < 2.5 * np.median(jumps) + 0.5

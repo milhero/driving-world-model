@@ -59,3 +59,11 @@ def test_speed_stays_within_bounds():
     for _ in range(2000):
         s = step(s, 0.0, 1.0, P, DT)
     assert s.speed <= 20.0
+
+
+def test_numpy_scalars_as_commands_do_not_change_the_number_type():
+    import numpy as np
+
+    s = step(S0, np.float32(0.3), np.float32(0.5), P, DT)
+    assert all(type(v) is float for v in (s.x, s.y, s.heading, s.speed, s.steer))
+    assert s == step(S0, float(np.float32(0.3)), float(np.float32(0.5)), P, DT)

@@ -38,12 +38,13 @@ browser port repeats it operation by operation:
             tx = cos(h) * Ux + sin(h) * Uy, ty = -sin(h) * Ux + cos(h) * Uy
           footprint across the road: wd = max(|acy * tx| + |ary * tx - arx * ty|, 1e-9)
           footprint along the road:  ws = max(|acy * ty| + |arx * tx + ary * ty|, 1e-9)
-          a = |d|, lo = a - wd / 2, hi = a + wd / 2
-          road = clamp((half_width - lo) / wd, 0, 1)
-          edge = clamp(min(hi, half_width) - max(lo, half_width - edge_line_width), 0, wd) / wd
-          c2 = center_line_width / 2
-          centre = clamp(min(d + wd / 2, c2) - max(d - wd / 2, -c2), 0, wd) / wd
-          dashes: P = length / round(length / dash_period), L = dash_length * P / dash_period
+          lo = d - wd / 2, hi = d + wd / 2, h = half_width
+          share(a, b) = clamp(min(hi, b) - max(lo, a), 0, wd) / wd
+            (the part of the footprint that lies between the offsets a and b)
+          road = share(-h, h)
+          edge = share(h - edge_line_width, h) + share(-h, -h + edge_line_width)
+          centre = share(-center_line_width / 2, center_line_width / 2)
+          dashes: P = length / floor(length / dash_period + 0.5), L = dash_length * P / dash_period
             F(x) = floor(x / P) * L + min(x - floor(x / P) * P, L)
             dash = clamp((F(s + ws / 2) - F(s - ws / 2)) / ws, 0, 1)
           line = clamp(edge + centre * dash, 0, 1)
@@ -51,7 +52,13 @@ browser port repeats it operation by operation:
         colour = mix(base, horizon, clamp(dist / haze_distance, 0, 1))
     pixel = floor(mean of the n * n sub-samples + 0.5) per channel
 
-with mix(a, b, w) = a + (b - a) * w.
+with mix(a, b, w) = a + (b - a) * w. Products and sums are evaluated from left
+to right as written. The order in which the n * n sub-samples are added is
+not fixed; the two versions may therefore differ by one step of a colour
+channel where the mean falls on a half.
+
+A sample point that is invalid for the projection counts as grass, also when
+a very wide footprint far away would still touch the road.
 """
 
 from __future__ import annotations
@@ -108,6 +115,40 @@ def _colours(scene: SceneStyle):
     return c
 
 
+def ground_cover(
+    d: np.ndarray,
+    s: np.ndarray,
+    wd: np.ndarray,
+    ws: np.ndarray,
+    track_length: float,
+    half_width: float,
+    scene: SceneStyle,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Share of road and share of painted line in the ground footprint of each sample.
+
+    ``d`` and ``s`` are the position of the sample on the track, ``wd`` and
+    ``ws`` the size of its footprint across and along the road.
+    """
+    lo, hi = d - wd / 2.0, d + wd / 2.0
+
+    def share(a: float, b: float) -> np.ndarray:
+        return np.clip(np.minimum(hi, b) - np.maximum(lo, a), 0.0, wd) / wd
+
+    road = share(-half_width, half_width)
+    edge = share(half_width - scene.edge_line_width, half_width)
+    edge = edge + share(-half_width, -half_width + scene.edge_line_width)
+    centre = share(-scene.center_line_width / 2.0, scene.center_line_width / 2.0)
+    period = track_length / math.floor(track_length / scene.dash_period + 0.5)
+    dash_len = scene.dash_length * period / scene.dash_period
+
+    def painted(x):  # painted length of the dashed line from 0 to x
+        whole = np.floor(x / period)
+        return whole * dash_len + np.minimum(x - whole * period, dash_len)
+
+    dash = np.clip((painted(s + ws / 2.0) - painted(s - ws / 2.0)) / ws, 0.0, 1.0)
+    return road, np.clip(edge + centre * dash, 0.0, 1.0)
+
+
 def render(
     track: Track,
     state: VehicleState,
@@ -119,7 +160,6 @@ def render(
     scene = SceneStyle() if scene is None else scene
     sky, sky_blend, ground, px, py, dist, acy, arx, ary = _rays(cam)
     col = _colours(scene)
-    tp = track.params
 
     cos_h, sin_h = math.cos(state.heading), math.sin(state.heading)
     wx = state.x + cos_h * px - sin_h * py
@@ -132,22 +172,7 @@ def render(
 
     wd = np.maximum(np.abs(acy * tx) + np.abs(ary * tx - arx * ty), 1e-9)
     ws = np.maximum(np.abs(acy * ty) + np.abs(arx * tx + ary * ty), 1e-9)
-    lo, hi = np.abs(d) - wd / 2.0, np.abs(d) + wd / 2.0
-    road = np.clip((tp.half_width - lo) / wd, 0.0, 1.0)
-    edge = np.clip(
-        np.minimum(hi, tp.half_width) - np.maximum(lo, tp.half_width - tp.edge_line_width), 0.0, wd
-    ) / wd
-    c2 = tp.center_line_width / 2.0
-    centre = np.clip(np.minimum(d + wd / 2.0, c2) - np.maximum(d - wd / 2.0, -c2), 0.0, wd) / wd
-    period = track.length / round(track.length / tp.dash_period)
-    dash_len = tp.dash_length * period / tp.dash_period
-
-    def painted(x):  # painted length of the dashed line from 0 to x
-        whole = np.floor(x / period)
-        return whole * dash_len + np.minimum(x - whole * period, dash_len)
-
-    dash = np.clip((painted(s + ws / 2.0) - painted(s - ws / 2.0)) / ws, 0.0, 1.0)
-    line = np.clip(edge + centre * dash, 0.0, 1.0)
+    road, line = ground_cover(d, s, wd, ws, track.length, track.params.half_width, scene)
     road = np.where(valid, road, 0.0)[:, None]
     line = np.where(valid, line, 0.0)[:, None]
 
