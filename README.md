@@ -11,15 +11,18 @@ its errors, and how both hold up on track properties never seen in training.
 
 ## Status
 
-Stage 0: repository, tests, style check and the skeleton for hypotheses and
-the experiment log. No model and no measurements yet.
+Stage 1 in progress: the simulator, the dataset builder with its guard and
+the copy-last-frame baseline exist. No model yet.
 
 ## Where things are
 
 - `HYPOTHESES.md`: hypotheses, registered before the first measurement run.
 - `docs/log/`: dated experiment log.
+- `docs/data-card.md`: where the data comes from and what it contains.
 - `STYLE.md`: writing rules for everything in this repository.
-- `src/dwm/`: the Python package.
+- `src/dwm/sim/`: the simulator, the ground truth of the project.
+- `src/dwm/data/`: data-collection drivers, splits, dataset builder and guard.
+- `src/dwm/bench/`: metrics and baselines of the test bench.
 
 ## Running the checks
 
@@ -31,6 +34,19 @@ python -m venv .venv
 pytest -q
 ruff check .
 ```
+
+## Reproducing
+
+One command reruns the data path in small on any machine: it builds a few
+episodes of every split from their seeds, checks them with the guard and
+computes the copy-last-frame baseline.
+
+```
+python tools/reproduce_small.py
+```
+
+The full dataset is built with `python -m dwm.data.build`, see
+`docs/data-card.md`.
 
 ## License
 

@@ -24,9 +24,14 @@ def _tiny_dataset_master(tmp_path_factory):
 
 
 @pytest.fixture
-def tiny_dataset(_tiny_dataset_master, tmp_path, monkeypatch):
-    """A complete tiny dataset in a folder of its own, with the constants shrunk to match."""
+def shrunk_constants(monkeypatch):
+    """The dataset constants made tiny for one test."""
     shrink_dataset(monkeypatch)
+
+
+@pytest.fixture
+def tiny_dataset(_tiny_dataset_master, tmp_path, shrunk_constants):
+    """A complete tiny dataset in a folder of its own, with the constants shrunk to match."""
     out = tmp_path / "data"
     shutil.copytree(_tiny_dataset_master, out)
     return out
