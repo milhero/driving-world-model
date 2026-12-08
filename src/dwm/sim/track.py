@@ -306,6 +306,15 @@ def project(track: Track, xy: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.nd
 
     ``xy`` has shape (M, 2). A point is invalid when the lookup grid does not
     know a segment near it; ``d`` and ``s`` are NaN there.
+    """
+    d, s, valid, _, _ = project_with_tangent(track, xy)
+    return d, s, valid
+
+
+def project_with_tangent(
+    track: Track, xy: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Like ``project``, and also the unit tangent (ux, uy) of the track at the foot point.
 
     The computation is fixed, the browser port repeats it operation by operation:
     1. Look up the start segment k in the grid cell of the point.
@@ -366,7 +375,14 @@ def project(track: Track, xy: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.nd
     d = np.where(ux * wy - uy * wx >= 0.0, dist, -dist)
     s = track.s_at[k] + t * track.seg_len[k]
     s = np.where(s >= track.length, s - track.length, s)
-    return np.where(valid, d, np.nan), np.where(valid, s, np.nan), valid
+    nan = np.nan
+    return (
+        np.where(valid, d, nan),
+        np.where(valid, s, nan),
+        valid,
+        np.where(valid, ux, nan),
+        np.where(valid, uy, nan),
+    )
 
 
 def _locate(track: Track, s: float) -> tuple[int, int, float]:
