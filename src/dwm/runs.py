@@ -40,6 +40,18 @@ def _git(*args: str) -> str | None:
     return out.stdout.strip()
 
 
+def source_state() -> dict:
+    """Commit of the checkout this code runs from, and whether the package differs from it.
+
+    ``dirty`` is True when a file of the package has uncommitted changes or is
+    not tracked. Both values are None when the code does not run from a git
+    checkout.
+    """
+    commit = _git("rev-parse", "HEAD")
+    status = _git("status", "--porcelain", "--", ".")  # the folder of this package
+    return {"commit": commit, "dirty": bool(status) if status is not None else None}
+
+
 def _strict(value):
     """``value`` with every number that is not finite replaced by "nan", "inf" or "-inf".
 

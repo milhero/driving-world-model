@@ -6,6 +6,7 @@ import pytest
 
 from dwm.data import build, guard, splits
 from dwm.data.guard import run_guard
+from tests.conftest import rewrite_shard
 
 
 @pytest.fixture
@@ -13,19 +14,17 @@ def data(tiny_dataset):
     return tiny_dataset
 
 
-def rewrite(data, split, shard, change):
-    """Changes the arrays of one shard and keeps the manifest consistent with the new file."""
-    path = data / split / shard
-    with np.load(path) as z:
-        arrays = {name: z[name] for name in z.files}
-    change(arrays)
-    build._write_npz(path, arrays)
-    manifest_path = data / split / "manifest.json"
-    manifest = json.loads(manifest_path.read_text())
-    for entry in manifest["shards"]:
-        if entry["name"] == shard:
-            entry["sha256"] = build.file_sha256(path)
-    manifest_path.write_text(json.dumps(manifest))
+rewrite = rewrite_shard
+
+
+def arrays_of(data, split, shard):
+    with np.load(data / split / shard) as z:
+        return {name: z[name] for name in z.files}
+
+
+def findings_after(data, split, shard, change):
+    rewrite(data, split, shard, change)
+    return run_guard(data).findings
 
 
 def edit_manifest(data, split, change):
@@ -38,7 +37,8 @@ def edit_manifest(data, split, change):
 def test_clean_dataset_passes(data):
     r = run_guard(data)
     assert r.ok and r.findings == [] and set(r.summary) == set(splits.SPLITS)
-    assert r.notes == []
+    # Twelve steps are too short to reach a tight bend, and the guard says so.
+    assert r.notes == ["test_novel: no frame lies on a stretch of the novel range"]
 
 
 def test_summary_describes_each_part(data):
@@ -51,6 +51,13 @@ def test_summary_describes_each_part(data):
         assert 0.0 <= part["invalid_share"] <= 1.0
         lo, hi = splits.SPLITS[name].rmin_range
         assert lo <= part["r_min_smallest"] <= part["r_min_largest"] <= hi
+        assert part["track_length_shortest"] <= part["track_length_mean"]
+        assert part["track_length_mean"] <= part["track_length_longest"]
+        assert 0.0 <= part["novel_range_frame_share"] <= 1.0
+        assert 0 <= part["episodes_in_novel_range"] <= part["episodes"]
+        if name != "test_novel":
+            assert part["novel_range_frame_share"] == 0.0 and part["episodes_in_novel_range"] == 0
+        assert part["built"]["commits"] == ["c" * 40] and part["built"]["clean"] is True
         manifest = data / name / "manifest.json"
         assert part["manifest_sha256"] == build.file_sha256(manifest)
         assert part["sim_version_hash"] == build.sim_version_hash()
@@ -109,13 +116,158 @@ def test_track_seed_outside_the_plan_is_found(data):
     assert not r.ok and any("G2" in f and "val" in f for f in r.findings)
 
 
-def test_track_outside_the_radius_range_is_found(data, monkeypatch):
-    # The same seeds, but the part now claims a range the tracks were not built for.
+def test_part_built_for_another_radius_range_is_found(data, monkeypatch):
+    # The same seeds, but the plan now asks for a range the tracks were not built for.
     monkeypatch.setitem(
         splits.SPLITS, "val", splits.SPLITS["val"]._replace(rmin_range=(40.0, 41.0))
     )
     findings = run_guard(data).findings
-    assert any("G2" in f and "val" in f for f in findings)
+    assert any("G8" in f and "val" in f and "split" in f for f in findings)
+    assert any("G9" in f and "val" in f for f in findings)
+
+
+def test_manifest_that_claims_other_constants_is_found(data):
+    def known_range(manifest):
+        manifest["config"]["split"]["rmin_range"] = [30.0, 60.0]
+
+    def shorter(manifest):
+        manifest["episode_steps"] = 7
+
+    edit_manifest(data, "test_novel", known_range)
+    edit_manifest(data, "val", shorter)
+    findings = run_guard(data).findings
+    assert any("G8" in f and "test_novel" in f and "split" in f for f in findings)
+    assert any("G8" in f and "val" in f and "7 steps" in f for f in findings)
+
+
+def test_content_of_another_part_under_the_right_labels_is_found(data):
+    train = arrays_of(data, "train", "shard-00000.npz")
+
+    def take_train(arrays):
+        for field in ("images", "actions", "states", "takeover", "valid", "curvature"):
+            arrays[field] = train[field]
+
+    findings = findings_after(data, "val", "shard-00000.npz", take_train)
+    assert any("G9" in f and "val/shard-00000" in f for f in findings)
+    assert not any("G1" in f or "G2" in f for f in findings)  # the labels are untouched
+
+
+def test_images_of_another_part_are_found(data):
+    train = arrays_of(data, "train", "shard-00001.npz")
+
+    def take_images(arrays):
+        arrays["images"] = train["images"]
+
+    findings = findings_after(data, "test_novel", "shard-00001.npz", take_images)
+    assert any("G9" in f and "test_novel" in f and "image" in f for f in findings)
+
+
+def test_blank_images_are_found(data):
+    def blank(arrays):
+        arrays["images"][:] = 0
+
+    findings = findings_after(data, "val", "shard-00001.npz", blank)
+    assert any("G9" in f and "first image" in f for f in findings)
+
+
+def test_changed_last_image_is_found(data):
+    def repaint(arrays):
+        arrays["images"][1, -1, 40:, :, :] = 255
+
+    findings = findings_after(data, "val", "shard-00001.npz", repaint)
+    assert any("G9" in f and "last image" in f for f in findings)
+
+
+def test_relabelled_driver_kind_is_found(data):
+    def relabel(arrays):
+        kinds = arrays["driver_kind"]
+        kinds[0] = "random" if kinds[0] != "random" else "pursuit"
+
+    findings = findings_after(data, "val", "shard-00000.npz", relabel)
+    assert any("G2" in f and "driver kinds" in f for f in findings)
+
+
+def test_states_that_were_never_driven_are_found(data):
+    def far_and_fast(arrays):
+        arrays["states"][..., 1] = 500.0
+        arrays["states"][..., 3] = 900.0
+
+    def all_lost(arrays):
+        arrays["valid"][:] = False
+
+    findings = findings_after(data, "train", "shard-00000.npz", far_and_fast)
+    assert any("G9" in f and "train" in f and "states" in f for f in findings)
+    findings = findings_after(data, "val", "shard-00000.npz", all_lost)
+    assert any("G9" in f and "val" in f and "valid" in f for f in findings)
+
+
+def test_changed_command_is_found(data):
+    def nudge(arrays):
+        arrays["actions"][1, 5, 0] *= 0.5
+        arrays["actions"][1, 5, 0] += 0.01
+
+    findings = findings_after(data, "test_known", "shard-00000.npz", nudge)
+    assert any("G9" in f and "actions" in f for f in findings)
+
+
+def test_frame_of_the_novel_range_in_a_known_part_is_found(data):
+    def tighten(arrays):
+        arrays["curvature"][0, 3] = 1.0 / 20.0
+
+    findings = findings_after(data, "train", "shard-00001.npz", tighten)
+    assert any("G3" in f and "train" in f and "1 frame" in f for f in findings)
+
+
+def test_manifest_of_another_part_is_found(data):
+    shutil.rmtree(data / "test_known")
+    shutil.copytree(data / "val", data / "test_known")
+    findings = run_guard(data).findings
+    assert any("G4" in f and "test_known" in f and "'val'" in f for f in findings)
+
+
+def test_shard_listed_twice_or_out_of_order_is_found(data):
+    def twice(manifest):
+        manifest["shards"][1] = dict(manifest["shards"][0])
+
+    def gap(manifest):
+        manifest["shards"][1]["name"] = "shard-00003.npz"
+
+    edit_manifest(data, "val", twice)
+    (data / "val" / "shard-00001.npz").unlink()
+    edit_manifest(data, "train", gap)
+    (data / "train" / "shard-00001.npz").rename(data / "train" / "shard-00003.npz")
+    findings = run_guard(data).findings
+    assert any("G4" in f and "val" in f and "expected" in f for f in findings)
+    assert any("G4" in f and "train" in f and "expected" in f for f in findings)
+
+
+def test_wrong_content_checksum_and_leftover_files_are_found(data):
+    def other(manifest):
+        manifest["shards"][0]["content_sha256"] = "0" * 64
+
+    edit_manifest(data, "val", other)
+    (data / "train" / "shard-00000.npz.4711.tmp").write_bytes(b"left over")
+    findings = run_guard(data).findings
+    assert any("G4" in f and "val/shard-00000" in f and "content" in f for f in findings)
+    assert any("G4" in f and "4711.tmp" in f for f in findings)
+
+
+def test_build_from_an_uncommitted_tree_is_a_finding_unless_allowed(data):
+    def dirty(manifest):
+        manifest["shards"][1]["built"]["dirty"] = True
+
+    def unknown(manifest):
+        manifest["shards"][0]["built"]["commit"] = None
+
+    edit_manifest(data, "val", dirty)
+    edit_manifest(data, "train", unknown)
+    r = run_guard(data)
+    assert not r.ok
+    assert any("G10" in f and "val" in f and "shard-00001" in f for f in r.findings)
+    assert any("G10" in f and "train" in f and "shard-00000" in f for f in r.findings)
+    r = run_guard(data, allow_uncommitted=True)
+    assert r.ok and sum("G10" in n for n in r.notes) == 2
+    assert r.summary["val"]["built"]["clean"] is False
 
 
 def test_partial_dataset_is_a_finding_unless_allowed(data):
@@ -135,11 +287,21 @@ def test_bad_values_are_found(data):
     def too_large(arrays):
         arrays["actions"][1, 2, 0] = 1.5
 
+    def infinite(arrays):
+        arrays["states"][1, 2, 3] = np.inf
+
+    def not_a_flag(arrays):
+        arrays["states"][0, 0, 5] = 7.0
+
     rewrite(data, "train", "shard-00000.npz", nan)
     rewrite(data, "val", "shard-00001.npz", too_large)
+    rewrite(data, "test_known", "shard-00000.npz", infinite)
+    rewrite(data, "test_novel", "shard-00000.npz", not_a_flag)
     findings = run_guard(data).findings
-    assert any("G6" in f and "train" in f and "NaN" in f for f in findings)
+    assert any("G6" in f and "train" in f and "not finite" in f for f in findings)
     assert any("G6" in f and "val" in f and "[-1, 1]" in f for f in findings)
+    assert any("G6" in f and "test_known" in f and "not finite" in f for f in findings)
+    assert any("G6" in f and "test_novel" in f and "off_road" in f for f in findings)
 
 
 def test_wrong_shape_or_type_is_found(data):

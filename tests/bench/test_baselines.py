@@ -6,8 +6,9 @@ import pytest
 from dwm.bench import baselines
 from dwm.bench.baselines import copy_last_frame
 from dwm.bench.metrics import psnr, psnr_per_image
-from dwm.data import build
+from dwm.data import build, guard
 from dwm.runs import read_run_record
+from tests.conftest import rewrite_shard
 
 
 def test_psnr_reference_values():
@@ -72,14 +73,88 @@ def test_copy_last_frame_rejects_impossible_horizons(tiny_dataset):
         copy_last_frame(tiny_dataset, "val", horizons=(13,))
     with pytest.raises(ValueError):
         copy_last_frame(tiny_dataset, "val", horizons=(0,))
+    with pytest.raises(ValueError, match="twice"):
+        copy_last_frame(tiny_dataset, "val", horizons=(1, 2, 1))
     with pytest.raises(FileNotFoundError):
         copy_last_frame(tiny_dataset / "nowhere", "val")
 
 
-def test_command_line_writes_a_run_record(tiny_dataset, tmp_path, capsys):
+def test_copy_last_frame_refuses_files_that_differ_from_the_manifest(tiny_dataset):
+    p = tiny_dataset / "val" / "shard-00000.npz"
+    raw = bytearray(p.read_bytes())
+    raw[len(raw) // 2] ^= 1
+    p.write_bytes(bytes(raw))
+    with pytest.raises(build.DatasetError):
+        copy_last_frame(tiny_dataset, "val", horizons=(1,))
+
+
+def test_pairs_of_equal_frames_are_reported_apart(tiny_dataset):
+    def stand_still(arrays):
+        arrays["images"][0, :] = arrays["images"][0, 0]  # the first episode never moves
+
+    plain = copy_last_frame(tiny_dataset, "val", horizons=(1, 5))
+    for values in plain.values():
+        assert values["identical_share"] == 0.0 and values["n_changed"] == values["n"]
+        assert values["psnr_mean_changed"] == pytest.approx(values["psnr_mean"])
+    rewrite_shard(tiny_dataset, "val", "shard-00000.npz", stand_still)
+    still = copy_last_frame(tiny_dataset, "val", horizons=(1, 5))
+    for h, values in still.items():
+        assert values["n"] == plain[h]["n"]
+        assert values["n_changed"] == plain[h]["n"] * 3 // 4
+        assert values["identical_share"] == pytest.approx(0.25)
+        assert values["psnr_mean"] > values["psnr_mean_changed"] + 10.0
+        assert values["psnr_mean_changed"] < 100.0
+
+
+def test_result_is_also_given_per_driver_kind(tiny_dataset):
+    kinds = np.concatenate(
+        [np.load(tiny_dataset / "val" / f"shard-0000{i}.npz")["driver_kind"] for i in (0, 1)]
+    ).tolist()
+    r = copy_last_frame(tiny_dataset, "val", horizons=(2,))[2]
+    assert set(r["by_driver"]) == set(kinds)
+    assert sum(part["n"] for part in r["by_driver"].values()) == r["n"]
+    for kind, part in r["by_driver"].items():
+        assert part["n"] == kinds.count(kind) * 11
+        assert set(part) == {"psnr_mean", "psnr_mean_changed", "identical_share", "n", "n_changed"}
+    weighted = sum(part["psnr_mean"] * part["n"] for part in r["by_driver"].values()) / r["n"]
+    assert weighted == pytest.approx(r["psnr_mean"])
+
+
+@pytest.fixture
+def summary(tiny_dataset, tmp_path):
+    """The summary of a guard run that passed on the tiny dataset."""
+    path = tmp_path / "cards" / "summary.json"
+    assert guard.main(["--data", str(tiny_dataset), "--summary", str(path)]) == 0
+    return path
+
+
+def test_command_line_needs_a_guard_summary_that_covers_the_data(
+    tiny_dataset, summary, tmp_path, capsys
+):
+    out = tmp_path / "results"
+    args = ["--data", str(tiny_dataset), "--split", "val", "--out", str(out), "--horizons", "1"]
+    with pytest.raises(SystemExit):
+        baselines.main(args)  # no summary named
+    failed = json.loads(summary.read_text())
+    failed["ok"] = False
+    bad = tmp_path / "failed.json"
+    bad.write_text(json.dumps(failed))
+    assert baselines.main([*args, "--summary", str(bad)]) == 1
+    assert "did not pass" in capsys.readouterr().err
+    # The manifest changes after the guard ran: the summary describes other data.
+    manifest = tiny_dataset / "val" / "manifest.json"
+    content = json.loads(manifest.read_text())
+    content["numpy"] = "0.0"
+    manifest.write_text(json.dumps(content))
+    assert baselines.main([*args, "--summary", str(summary)]) == 1
+    assert "not the data" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_command_line_writes_a_run_record(tiny_dataset, summary, tmp_path, capsys):
     out = tmp_path / "results"
     args = ["--data", str(tiny_dataset), "--split", "val", "--out", str(out)]
-    args += ["--horizons", "1", "5"]
+    args += ["--summary", str(summary), "--horizons", "1", "5"]
     assert baselines.main(args) == 0
     (path,) = out.glob("baseline-copy-last-frame-*.json")
     record = read_run_record(path)
@@ -87,6 +162,7 @@ def test_command_line_writes_a_run_record(tiny_dataset, tmp_path, capsys):
     assert record["kind"] == "baseline-copy-last-frame"
     assert record["data_manifest_sha256"] == build.file_sha256(manifest)
     assert record["config"]["split"] == "val" and record["config"]["horizons"] == [1, 5]
+    assert record["config"]["guard_summary_sha256"] == build.file_sha256(summary)
     assert record["config"]["sim_version_hash"] == json.loads(manifest.read_text())[
         "sim_version_hash"
     ]

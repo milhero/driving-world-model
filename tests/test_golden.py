@@ -10,8 +10,9 @@ import json
 import numpy as np
 import pytest
 
+from dwm.data import splits
 from dwm.sim.config import SimConfig, config_to_dict
-from dwm.sim.track import generate_track, project, track_from_json
+from dwm.sim.track import generate_track, project, project_with_tangent, track_from_json
 from tools import export_golden as golden
 
 RUNS = sorted(golden.RUNS)
@@ -76,6 +77,18 @@ def test_probes_are_reproduced(run):
     assert np.abs(want[:, 0]).max() > track.params.index_margin - 1.0
 
 
+def test_probes_pin_the_bound_of_the_walk():
+    # A port that walks one step less or one step more than the reference must differ
+    # at some probe: points that need the last step, and points that are one step short.
+    stored = load("probes-novel.json")
+    track = track_from_json(load(stored["track"]))
+    xy = np.array(stored["points"])
+    rests = {n: project_with_tangent(track, xy, max_walk=n)[2] for n in (15, 16, 17)}
+    assert rests[16].tolist() == [p is not None for p in stored["projection"]]
+    assert int((rests[16] & ~rests[15]).sum()) >= golden.WALK_EDGE_PROBES
+    assert int((rests[17] & ~rests[16]).sum()) >= golden.WALK_EDGE_PROBES
+
+
 def test_probe_points_are_the_ones_the_tool_produces(run):
     name, _, track, _ = run
     stored = load(f"probes-{name}.json")
@@ -95,6 +108,13 @@ def test_rollouts_cover_the_cases_the_port_has_to_get_right(run):
     assert np.abs(d).max() > track.params.half_width + 10.0
     assert np.abs(states[:, 4]).max() > 0.15  # real steering
     assert np.ptp(states[:, 3]) > 3.0  # real changes of speed
+
+
+def test_golden_tracks_are_no_tracks_of_the_dataset():
+    for seed, _ in golden.RUNS.values():
+        assert seed >= splits.FIXTURE_SEED_BASE
+    for spec in splits.SPLITS.values():
+        assert spec.seed_base + spec.n_tracks <= splits.FIXTURE_SEED_BASE
 
 
 def test_generator_still_gives_the_stored_track(run):

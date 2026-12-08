@@ -158,7 +158,7 @@ def distance_to_polyline(track, xy):
 
 
 def test_projection_matches_the_true_distance_on_a_tight_track():
-    t = cached(4_000_005, NOVEL)
+    t = cached(9_000_001, NOVEL)
     rng = np.random.default_rng(1)
     s = rng.uniform(0.0, t.length, 3000)
     side = rng.uniform(-8.0, 8.0, 3000)
@@ -172,15 +172,15 @@ def test_projection_matches_the_true_distance_on_a_tight_track():
 
 
 def test_projection_that_does_not_settle_is_invalid():
-    # A point 16 m inside a tight bend, next to its centre of curvature. The walk along
+    # A point about 18 m inside a tight bend, next to its centre of curvature. The walk along
     # the track does not come to rest there, so there is no distance to report.
-    t = cached(4_000_005, NOVEL)
-    d, s, valid = project(t, np.array([[23.962723564367394, 85.7569478599155]]))
+    t = cached(9_000_001, NOVEL)
+    d, s, valid = project(t, np.array([[-83.34959343740509, -99.82370052887698]]))
     assert not valid[0] and np.isnan(d[0]) and np.isnan(s[0])
 
 
 def test_projection_is_exact_near_the_road_and_bounded_far_from_it():
-    t = cached(4_000_005, NOVEL)
+    t = cached(9_000_001, NOVEL)
     rng = np.random.default_rng(0)
     lo, hi = t.points.min(axis=0) - 20.0, t.points.max(axis=0) + 20.0
     xy = rng.uniform(lo, hi, size=(200_000, 2))

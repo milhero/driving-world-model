@@ -18,7 +18,9 @@ cover the rest: points all over the map and beyond it with their projection
 onto the track, and positions along the track with their pose. The track of
 the novel range is one with a bend tighter than the reach of its map. Around
 the centre of such a bend lie the points for which the projection finds no
-foot point, and a third group of probes is placed there.
+foot point, and a third group of probes is placed there. It holds, on purpose,
+points that need the last step of the segment walk and points that are one
+step short, so a port with another bound of the walk cannot pass.
 
 The files in ``tests/golden`` are checked in. ``tests/test_golden.py`` checks
 that the Python simulator still reproduces them, and the tests of the browser
@@ -34,13 +36,21 @@ from pathlib import Path
 import numpy as np
 
 from dwm.data.drivers import PursuitDriver
-from dwm.data.splits import KNOWN_RMIN, NOVEL_RMIN
+from dwm.data.splits import FIXTURE_SEED_BASE, KNOWN_RMIN, NOVEL_RMIN
 from dwm.sim.config import SimConfig, config_to_dict
-from dwm.sim.track import Track, generate_track, pose_at, project_with_tangent, track_to_json
+from dwm.sim.track import (
+    _MAX_WALK,
+    Track,
+    generate_track,
+    pose_at,
+    project_with_tangent,
+    track_to_json,
+)
 from dwm.sim.world import World
 
 GOLDEN_DIR = Path(__file__).resolve().parent.parent / "tests" / "golden"
-RUNS = {"known": (3_000_000, KNOWN_RMIN), "novel": (4_000_005, NOVEL_RMIN)}
+# Both tracks come from seeds that no part of the dataset uses.
+RUNS = {"known": (FIXTURE_SEED_BASE, KNOWN_RMIN), "novel": (FIXTURE_SEED_BASE + 1, NOVEL_RMIN)}
 STEPS = 300
 DRIVEN_STEPS = 200  # steps with the lane-holding driver, the rest is random
 IMAGE_EVERY = 30
@@ -49,8 +59,9 @@ START_BEFORE_SEAM = 40.0  # metres, so that every rollout crosses the seam of th
 PROBES = 300  # per kind of probe
 PROBE_REACH = 25.0  # metres to either side of the centre line, beyond what the map knows
 BEND_REACH = 3.0  # metres around the centre of a tight bend
-BEND_CANDIDATES = 20_000  # points tried there to find the few without a foot point
-NO_FOOT_POINT_PROBES = 30
+BEND_CANDIDATES = 200_000  # points tried there to find the rare kinds below
+NO_FOOT_POINT_PROBES = 30  # points the map knows but the walk finds no foot point for
+WALK_EDGE_PROBES = 20  # points on either side of the bound of the walk, per side
 
 # Tolerances of the gate, the same for the Python check and for the browser port.
 STATE_TOLERANCE = 1e-9  # largest allowed difference of any recorded number at any step
@@ -144,11 +155,20 @@ def golden_probe_points(track: Track) -> tuple[list[list[float]], list[list[floa
         normal = np.stack([-track.tangent[pick, 1], track.tangent[pick, 0]], axis=1)
         centre = track.points[pick] + normal / track.curvature[pick, None]
         tried = centre + rng.uniform(-BEND_REACH, BEND_REACH, (BEND_CANDIDATES, 2))
-        # Points the map knows but the walk finds no foot point for are rare. Keep some
-        # of them on purpose, and fill up with the points as they come.
-        lost = on_the_map(track, tried) & ~project_with_tangent(track, tried)[2]
-        groups.append(tried[lost][:NO_FOOT_POINT_PROBES])
-        groups.append(tried[~lost][: PROBES - len(groups[-1])])
+        # Three kinds of points are rare and kept on purpose: the walk needs its last
+        # step, the walk is one step short, the walk finds no foot point at all. The
+        # points as they come fill up the group.
+        rests = project_with_tangent(track, tried)[2]
+        last_step = rests & ~project_with_tangent(track, tried, max_walk=_MAX_WALK - 1)[2]
+        one_short = ~rests & project_with_tangent(track, tried, max_walk=_MAX_WALK + 1)[2]
+        lost = on_the_map(track, tried) & ~rests & ~one_short
+        rare = [
+            tried[last_step][:WALK_EDGE_PROBES],
+            tried[one_short][:WALK_EDGE_PROBES],
+            tried[lost][:NO_FOOT_POINT_PROBES],
+        ]
+        usual = tried[~(last_step | one_short | lost)]
+        groups += [*rare, usual[: PROBES - sum(len(group) for group in rare)]]
     points = np.concatenate(groups).tolist()
     return points, np.stack([along[PROBES:], across[PROBES:]], axis=1).tolist()
 

@@ -318,7 +318,7 @@ def project(track: Track, xy: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.nd
 
 
 def project_with_tangent(
-    track: Track, xy: np.ndarray
+    track: Track, xy: np.ndarray, max_walk: int = _MAX_WALK
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Like ``project``, and also the unit tangent (ux, uy) of the track at the foot point.
 
@@ -335,6 +335,9 @@ def project_with_tangent(
     5. Tangent at the foot point U = normalised((1 - t) * T_k + t * T_k+1).
        d = |p - F| with the sign of U x (p - F). s = s_at[k] + t * seg_len[k],
        and s - length if that reaches the track length.
+
+    ``max_walk`` is the bound of step 2. The simulator always uses the default.
+    Other values exist to find the points whose answer depends on the bound.
     """
     xy = np.asarray(xy, dtype=np.float64).reshape(-1, 2)
     x, y = xy[:, 0], xy[:, 1]
@@ -361,7 +364,7 @@ def project_with_tangent(
         g1 = (xs - px[k1]) * tx[k1] + (ys - py[k1]) * ty[k1]
         return k1, g0, g1
 
-    for _ in range(_MAX_WALK):
+    for _ in range(max_walk):
         k1, g0, g1 = offsets(k)
         back = g0 < 0.0
         forward = ~back & (g1 >= 0.0)

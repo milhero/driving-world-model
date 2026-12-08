@@ -65,7 +65,7 @@ class PursuitDriver:
     ``noise`` between 0 and 1 scales everything random about the driver: its
     own top speed and curve limit, and a slowly wandering offset on the
     steering command, the target speed and the position in the lane. With
-    ``noise=0`` the driver is fixed and draws nothing from ``rng``.
+    ``noise=0`` the driver is fixed and needs no random stream.
     """
 
     # Wandering noise, one channel each for steering, pace and lane position.
@@ -75,10 +75,15 @@ class PursuitDriver:
     _PUSH = np.sqrt(1.0 - _KEEP * _KEEP)
 
     def __init__(
-        self, rng: np.random.Generator, noise: float = 1.0, vehicle: VehicleParams | None = None
+        self,
+        rng: np.random.Generator | None = None,
+        noise: float = 1.0,
+        vehicle: VehicleParams | None = None,
     ):
         if not 0.0 <= noise <= 1.0:
             raise ValueError(f"noise must lie in [0, 1], got {noise}")
+        if noise > 0.0 and rng is None:
+            raise ValueError("a driver with noise needs a random stream")
         self._rng = rng
         self._noise = float(noise)
         self._vehicle = VehicleParams() if vehicle is None else vehicle
@@ -194,6 +199,7 @@ class Episode:
     states: np.ndarray  # (T + 1, 6) float32: s, d, heading_error, speed, steer, off_road
     takeover: np.ndarray  # (T,) bool: the command of this step came from the takeover
     valid: np.ndarray  # (T + 1,) bool: False where s, d and heading_error are held over
+    curvature: np.ndarray  # (T + 1,) float32: of the centre line at s, left turn positive
 
 
 def _drive_home(state: VehicleState, target: tuple[float, float], p: VehicleParams):
@@ -210,9 +216,7 @@ def _drive_home(state: VehicleState, target: tuple[float, float], p: VehiclePara
     return steer / p.max_steer, _throttle(accel, p)
 
 
-def rollout(
-    world: World, driver: Driver, steps: int, init: dict, takeover_rng: np.random.Generator
-) -> Episode:
+def rollout(world: World, driver: Driver, steps: int, init: dict) -> Episode:
     """Drives ``steps`` commands from the start ``init`` and records everything.
 
     The takeover: once the vehicle is more than ``TAKEOVER_MARGIN`` beyond the
@@ -227,18 +231,20 @@ def rollout(
     track = world.track
     tp = track.params
     vehicle = world.config.vehicle
-    rescuer = PursuitDriver(takeover_rng, noise=0.0, vehicle=vehicle)
+    rescuer = PursuitDriver(noise=0.0, vehicle=vehicle)
 
     obs = world.reset(**init)
     images = None if obs.image is None else [obs.image]
     states = np.empty((steps + 1, 6), dtype=np.float32)
     valid = np.empty(steps + 1, dtype=np.bool_)
+    curvature = np.empty(steps + 1, dtype=np.float32)
     actions = np.empty((steps, 2), dtype=np.float32)
     takeover = np.zeros(steps, dtype=np.bool_)
 
     def record(i: int) -> None:
         states[i] = (obs.s, obs.d, obs.heading_error, obs.speed, obs.steer, obs.off_road)
         valid[i] = obs.valid
+        curvature[i] = curvature_at(track, obs.s)
 
     record(0)
     taking = False
@@ -262,4 +268,11 @@ def rollout(
         record(i + 1)
 
     stacked = None if images is None else np.stack(images)
-    return Episode(images=stacked, actions=actions, states=states, takeover=takeover, valid=valid)
+    return Episode(
+        images=stacked,
+        actions=actions,
+        states=states,
+        takeover=takeover,
+        valid=valid,
+        curvature=curvature,
+    )

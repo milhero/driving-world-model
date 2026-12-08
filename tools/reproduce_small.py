@@ -29,7 +29,8 @@ def _run(out: Path, episodes: int) -> int:
     for split, spec in splits.SPLITS.items():
         build.build_split(split, out, episodes=min(episodes, spec.n_episodes))
         print(f"built {split}")
-    report = run_guard(out, allow_partial=True)
+    # A few episodes from any state of the code: this run checks the path, not a dataset.
+    report = run_guard(out, allow_partial=True, allow_uncommitted=True)
     for note in report.notes:
         print(f"note: {note}")
     for finding in report.findings:
@@ -40,7 +41,12 @@ def _run(out: Path, episodes: int) -> int:
     print("guard passed")
     horizons = tuple(h for h in DEFAULT_HORIZONS if h <= splits.EPISODE_STEPS)
     for h, values in copy_last_frame(out, "val", horizons).items():
-        print(f"val h={h}: PSNR {values['psnr_mean']:.2f} dB over {values['n']} pairs")
+        changed = values["psnr_mean_changed"]
+        print(
+            f"val h={h}: PSNR {'none' if changed is None else f'{changed:.2f} dB'} over "
+            f"{values['n_changed']} changed pairs, {values['psnr_mean']:.2f} dB over all "
+            f"{values['n']} pairs"
+        )
     print(f"small run complete in {time.perf_counter() - started:.0f} s")
     return 0
 

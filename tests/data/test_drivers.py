@@ -10,7 +10,7 @@ from dwm.data.drivers import (
     make_driver,
     rollout,
 )
-from dwm.sim.track import generate_track
+from dwm.sim.track import curvature_at, generate_track
 from dwm.sim.world import World
 
 
@@ -20,7 +20,7 @@ def ep(kind, seed, rmin=(30.0, 60.0), steps=300, images=False):
     driver = make_driver(kind, r)
     init = initial_conditions(kind, r, t)
     world = World(t, render_images=images)
-    return t, init, rollout(world, driver, steps, init, np.random.default_rng([seed, 2]))
+    return t, init, rollout(world, driver, steps, init)
 
 
 @pytest.mark.parametrize("rmin", [(30.0, 60.0), (15.0, 25.0)])
@@ -35,9 +35,9 @@ def test_pursuit_stays_in_lane(rmin):
 def test_pursuit_without_noise_tracks_the_lane_centre_closely():
     t = generate_track(4, (15.0, 25.0))
     world = World(t, render_images=False)
-    driver = PursuitDriver(np.random.default_rng(0), noise=0.0)
+    driver = PursuitDriver(noise=0.0)
     init = {"s": 10.0, "d": -1.75, "heading_error": 0.0, "speed": 0.0}
-    e = rollout(world, driver, 600, init, np.random.default_rng(1))
+    e = rollout(world, driver, 600, init)
     assert np.abs(e.states[:, 1] + 1.75).max() < 0.35
     assert e.states[-1, 0] - e.states[0, 0] > 500.0
 
@@ -94,7 +94,7 @@ def test_lost_vehicle_drives_back_without_a_jump():
     world = World(t, render_images=False)
     init = {"s": 50.0, "d": 15.0, "heading_error": math.pi / 2, "speed": 20.0}
     driver = RandomDriver(np.random.default_rng(3))
-    e = rollout(world, driver, 400, init, np.random.default_rng(4))
+    e = rollout(world, driver, 400, init)
     assert not e.valid.all(), "the scenario is meant to leave the known area"
     assert e.takeover[~e.valid[:-1]].all()
     last_lost = int(np.flatnonzero(~e.valid)[-1])
@@ -142,8 +142,24 @@ def test_shapes_and_determinism():
     assert a.states.shape == (41, 6) and a.states.dtype == np.float32
     assert a.takeover.shape == (40,) and a.takeover.dtype == np.bool_
     assert a.valid.shape == (41,) and a.valid.dtype == np.bool_
+    assert a.curvature.shape == (41,) and a.curvature.dtype == np.float32
     assert np.array_equal(a.images, b.images) and np.array_equal(a.actions, b.actions)
     assert np.array_equal(a.states, b.states)
+
+
+def test_episode_records_the_curvature_of_the_track_under_the_vehicle():
+    t, _, e = ep("pursuit", 2, rmin=(15.0, 25.0), steps=300)
+    want = np.array([curvature_at(t, float(s)) for s in e.states[:, 0].astype(np.float64)])
+    assert np.abs(e.curvature - want).max() < 1e-4
+    # A track of the novel range is driven through curves tighter than any known one.
+    assert np.abs(e.curvature).max() > 1.0 / 30.0
+    assert np.abs(e.curvature).max() <= 1.0 / t.r_min + 1e-6
+
+
+def test_a_driver_with_noise_needs_a_random_stream():
+    with pytest.raises(ValueError, match="random"):
+        PursuitDriver()
+    PursuitDriver(noise=0.0)
 
 
 def test_rollout_without_camera_has_no_images():
