@@ -34,13 +34,15 @@ browser port repeats it operation by operation:
           grass = mix(tone, (grass_a + grass_b) / 2, clamp(dist / grass_fade, 0, 1))
         if not valid: base = grass
         else:
-          tangent in the vehicle frame: tx = cos(h) * Ux + sin(h) * Uy, ty = -sin(h) * Ux + cos(h) * Uy
+          tangent in the vehicle frame:
+            tx = cos(h) * Ux + sin(h) * Uy, ty = -sin(h) * Ux + cos(h) * Uy
           footprint across the road: wd = max(|acy * tx| + |ary * tx - arx * ty|, 1e-9)
           footprint along the road:  ws = max(|acy * ty| + |arx * tx + ary * ty|, 1e-9)
           a = |d|, lo = a - wd / 2, hi = a + wd / 2
           road = clamp((half_width - lo) / wd, 0, 1)
           edge = clamp(min(hi, half_width) - max(lo, half_width - edge_line_width), 0, wd) / wd
-          centre = clamp(min(d + wd / 2, c2) - max(d - wd / 2, -c2), 0, wd) / wd, c2 = center_line_width / 2
+          c2 = center_line_width / 2
+          centre = clamp(min(d + wd / 2, c2) - max(d - wd / 2, -c2), 0, wd) / wd
           dashes: P = length / round(length / dash_period), L = dash_length * P / dash_period
             F(x) = floor(x / P) * L + min(x - floor(x / P) * P, L)
             dash = clamp((F(s + ws / 2) - F(s - ws / 2)) / ws, 0, 1)

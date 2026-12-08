@@ -16,7 +16,10 @@ _window = np.convolve(np.abs(np.tile(T.curvature, 2)), np.ones(80), "valid")[: l
 STRAIGHT = float(T.s_at[int(np.argmin(_window))])
 
 
-def at(s, d=TrackParams().lane_center):
+LANE = TrackParams().lane_center
+
+
+def at(s, d=LANE):
     x, y, h = pose_at(T, s, d)
     return VehicleState(x, y, h, 0.0, 0.0)
 
