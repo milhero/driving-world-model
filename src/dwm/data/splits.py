@@ -20,6 +20,7 @@ DRIVER_MIX = {"pursuit": 0.60, "random": 0.15, "recovery": 0.25}
 
 KNOWN_RMIN = (30.0, 60.0)  # range of the tightest curve radius, metres
 NOVEL_RMIN = (15.0, 25.0)
+NOVEL_SPLIT = "test_novel"  # the only part with tracks below KNOWN_RMIN
 
 
 class SplitSpec(NamedTuple):
