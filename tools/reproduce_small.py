@@ -4,14 +4,17 @@
                                     [--expected <file>] [--write-expected]
 
 The run builds the first episodes of every split, checks the result with the
-guard and computes both baselines on the validation split. Without ``--out``
-the data goes to a temporary folder that is removed afterwards.
+guard and computes both baselines on the validation split. It then trains a
+small state reader on the CPU for ``READER_STEPS`` steps on ``train`` and
+measures it on ``val``. Without ``--out`` the data goes to a temporary folder
+that is removed afterwards. Without PyTorch the state reader is left out.
 
 The run then compares what it measured with the values stored in
 ``tools/reproduce_small.expected.json``: per split the number of frames, the
 shares of frames beside the road and of takeover steps and the mean speed,
-and per horizon both baselines on ``val``. The stored values were written on
-one machine. Another operating system gives numbers that differ in the last
+per horizon both baselines on ``val``, and the measures of the state reader
+with the outcome of its two probes. The stored values were written on one
+machine. Another operating system gives numbers that differ in the last
 digit, so the comparison allows the small tolerances named below. The exit
 status is 0 only if every step goes through and every value agrees.
 
@@ -35,13 +38,19 @@ from pathlib import Path
 
 from dwm.bench.baselines import DEFAULT_HORIZONS, copy_last_frame, mean_frame
 from dwm.data import build, splits
-from dwm.data.guard import run_guard
+from dwm.data.guard import run_guard, write_summary
 
 EXPECTED = Path(__file__).with_name("reproduce_small.expected.json")
 DEFAULT_EPISODES = 8  # per split; the stored expected values are for this number
 TOLERANCE_DB = 0.01  # PSNR of a baseline at one horizon
 TOLERANCE_SHARE = 0.002  # share of frames beside the road, share of takeover steps
 TOLERANCE_SPEED = 0.01  # mean speed of a split, in metres per second
+# The small state reader: its size, its training and the share by which a measure
+# may differ from the stored one. Training on another processor ends a little apart.
+READER = {"width": 8, "hidden": 32, "batch": 32}
+READER_STEPS = 300
+TOLERANCE_READER = 0.1
+READER_VALUES = ("d_mae", "heading_error_mae", "speed_mae", "speed_baseline_mae", "off_road_brier")
 
 # Values of the guard summary that are compared per split, with their tolerance.
 SPLIT_VALUES = {
@@ -73,7 +82,54 @@ def _differences(got: dict, want: dict) -> list[str]:
         compare(f"val h={h} n_changed", a.get("n_changed"), b.get("n_changed"), 0)
         for name in ("copy_last_frame", "mean_frame"):
             compare(f"val h={h} {name}", a.get(name), b.get(name), TOLERANCE_DB)
+    a, b = got.get("state_reader"), want.get("state_reader")
+    if a is not None and b is not None:
+        for name in READER_VALUES:
+            tolerance = TOLERANCE_READER * abs(b[name]) if b[name] is not None else 0.0
+            compare(f"state reader {name}", a[name], b[name], tolerance)
+        for name in ("still_passed", "shuffled_passed"):
+            if a[name] != b[name]:
+                found.append(f"state reader {name}: {a[name]} differs from the expected value")
     return found
+
+
+def _state_reader(out: Path, summary: Path) -> dict | None:
+    """Trains the small state reader and returns its measures; None without PyTorch."""
+    try:
+        import torch
+
+        from dwm.learn import state_reader
+        from dwm.learn.data import load_split
+        from dwm.learn.loop import LoopConfig, train
+    except ImportError:
+        print("PyTorch is not installed, the state reader is left out")
+        return None
+    task = state_reader.ReaderTask(
+        load_split(out, "train", summary),
+        load_split(out, "val", summary),
+        state_reader.ReaderConfig(**READER),
+    )
+    loop = LoopConfig(
+        steps=READER_STEPS,
+        lr=state_reader.LR,
+        warmup_steps=READER_STEPS // 10,
+        weight_decay=state_reader.WEIGHT_DECAY,
+        checkpoint_every=READER_STEPS,
+        log_every=max(READER_STEPS // 10, 1),
+        precision="fp32",
+    )
+    train(task, loop, out / "state-reader", out / "records")
+    model, _ = state_reader.load_reader(out / "state-reader")
+    found = state_reader.measure(model, task.val, torch.device("cpu"), loop.seed)
+    return {
+        "d_mae": found["d"]["mae"],
+        "heading_error_mae": found["heading_error"]["mae"],
+        "speed_mae": found["speed"]["mae"],
+        "speed_baseline_mae": found["speed"]["baseline_mae"],
+        "off_road_brier": found["off_road"]["brier"],
+        "still_passed": found["probes"]["still"]["passed"],
+        "shuffled_passed": found["probes"]["shuffled"]["passed"],
+    }
 
 
 def _run(out: Path, episodes: int, expected: Path, write_expected: bool) -> int:
@@ -91,6 +147,8 @@ def _run(out: Path, episodes: int, expected: Path, write_expected: bool) -> int:
         print(f"guard failed with {len(report.findings)} finding(s)")
         return 1
     print("guard passed")
+    summary = out / "guard-summary.json"
+    write_summary(report, summary)
     horizons = tuple(h for h in DEFAULT_HORIZONS if h <= splits.EPISODE_STEPS)
     copy = copy_last_frame(out, "val", horizons)
     mean = mean_frame(out, "val", horizons)
@@ -117,6 +175,14 @@ def _run(out: Path, episodes: int, expected: Path, write_expected: bool) -> int:
             f"{values['n_changed']} changed pairs, {values['psnr_mean']:.2f} dB over all "
             f"{values['n']} pairs, mean frame "
             f"{'none' if fixed is None else f'{fixed:.2f} dB'}"
+        )
+    reader = _state_reader(out, summary)
+    if reader is not None:
+        measured["state_reader"] = reader
+        print(
+            f"state reader: speed MAE {reader['speed_mae']:.3f} m/s (baseline "
+            f"{reader['speed_baseline_mae']:.3f}), offset MAE {reader['d_mae']:.3f} m, "
+            f"probes still {reader['still_passed']}, shuffled {reader['shuffled_passed']}"
         )
     print(f"small run complete in {time.perf_counter() - started:.0f} s")
     if write_expected:

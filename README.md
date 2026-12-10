@@ -32,8 +32,9 @@ extends the first. No model yet.
 - `src/dwm/sim/`: the simulator, the ground truth of the project.
 - `src/dwm/data/`: data-collection drivers, splits, dataset builder and guard.
 - `src/dwm/bench/`: metrics and baselines of the test bench.
-- `src/dwm/learn/`: training data in memory, the shared training loop and the
-  check before a run takes the GPU.
+- `src/dwm/learn/`: training data in memory, the shared training loop, the
+  check before a run takes the GPU, and the state reader, the instrument that
+  reads offset, heading, speed and "beside the road" from frames.
 - `web/sim/`: the simulator in TypeScript, for the browser. Python is the
   reference; the port is tested against the rollouts in `tests/golden/`.
 
@@ -74,8 +75,9 @@ on purpose.
 ## Reproducing
 
 One command reruns the data path in small: it builds a few episodes of every
-split from their seeds, checks them with the guard, computes both baselines
-and compares the numbers with stored ones.
+split from their seeds, checks them with the guard, computes both baselines,
+trains a small state reader on the CPU and compares the numbers with stored
+ones. Without PyTorch the state reader is left out.
 
 ```
 python tools/reproduce_small.py
@@ -83,11 +85,14 @@ python tools/reproduce_small.py
 
 The stored numbers were written on Linux. Another operating system gives
 numbers that differ in the last digit, so the comparison allows a small
-tolerance, named at the top of the tool. The run has been checked on Linux
-and on Windows 11, both x86-64. Other platforms have not been tried.
+tolerance, named at the top of the tool. A training on another processor
+ends a little apart, so the measures of the state reader may differ by a
+share that is named there as well. The run has been checked on Linux and on
+Windows 11, both x86-64. Other platforms have not been tried.
 
 The full dataset is built with `python -m dwm.data.build`, checked with
 `python -m dwm.data.guard` and measured with `python -m dwm.bench.baselines`.
+The state reader is trained and measured with `python -m dwm.learn.state_reader`.
 `docs/data-card.md` describes the data, and the log entries list the exact
 commands.
 

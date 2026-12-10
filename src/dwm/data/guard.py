@@ -460,6 +460,29 @@ def not_covered(summary_path: Path, split: str, manifest_path: Path) -> str | No
     return None
 
 
+def write_summary(report, path: Path) -> None:
+    """Writes the summary of a guard run, the file that ``not_covered`` reads."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    state = build.source_state()
+    content = {
+        "checked": {
+            "created_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "git_commit": state["commit"],
+            "git_dirty": state["dirty"],
+            "platform": platform.platform(),
+            "python": platform.python_version(),
+            "numpy": np.__version__,
+        },
+        "ok": report.ok,
+        "findings": report.findings,
+        "notes": report.notes,
+        "splits": report.summary,
+    }
+    path.write_text(
+        json.dumps(content, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check a built dataset.")
     parser.add_argument("--data", required=True, type=Path, help="dataset folder")
@@ -478,25 +501,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"finding: {finding}")
     print("guard passed" if report.ok else f"guard failed with {len(report.findings)} finding(s)")
     if args.summary is not None:
-        args.summary.parent.mkdir(parents=True, exist_ok=True)
-        state = build.source_state()
-        content = {
-            "checked": {
-                "created_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "git_commit": state["commit"],
-                "git_dirty": state["dirty"],
-                "platform": platform.platform(),
-                "python": platform.python_version(),
-                "numpy": np.__version__,
-            },
-            "ok": report.ok,
-            "findings": report.findings,
-            "notes": report.notes,
-            "splits": report.summary,
-        }
-        args.summary.write_text(
-            json.dumps(content, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
-        )
+        write_summary(report, args.summary)
     return 0 if report.ok else 1
 
 

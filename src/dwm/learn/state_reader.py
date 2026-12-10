@@ -400,6 +400,16 @@ def measure(model: StateReader, val: SplitData, device, seed: int) -> dict:
     return out
 
 
+def load_reader(run_dir: Path) -> tuple[StateReader, dict]:
+    """The reader of the checkpoint in ``run_dir``, with the checkpoint itself."""
+    saved = torch.load(Path(run_dir) / CHECKPOINT, map_location="cpu", weights_only=True)
+    described = json.loads(saved["task"])
+    placeholder = TargetStats(np.zeros(3), np.ones(3), 0.0)  # the checkpoint holds the norms
+    model = StateReader(ReaderConfig(**described["reader"]), placeholder)
+    model.load_state_dict(saved["model"])
+    return model, saved
+
+
 def _device(args, parser) -> tuple[torch.device, float | None]:
     device = torch.device(args.device)
     if device.type == "cuda" and args.until is None:
@@ -453,12 +463,8 @@ def _measure(args, parser) -> int:
     device, deadline = _device(args, parser)
     started = time.time()
     path = args.run / CHECKPOINT
-    saved = torch.load(path, map_location="cpu", weights_only=True)
-    described = json.loads(saved["task"])
-    loop = json.loads(saved["loop"])
-    placeholder = TargetStats(np.zeros(3), np.ones(3), 0.0)
-    model = StateReader(ReaderConfig(**described["reader"]), placeholder)
-    model.load_state_dict(saved["model"])
+    model, saved = load_reader(args.run)
+    described, loop = json.loads(saved["task"]), json.loads(saved["loop"])
     val = load_split(args.data, "val", args.summary)
     with _claim(device, deadline):
         metrics = measure(model.to(device), val, device, loop["seed"])

@@ -6,11 +6,18 @@ from dwm.data import build, splits
 from tools import reproduce_small
 
 
+@pytest.fixture(autouse=True)
+def few_reader_steps(monkeypatch):
+    """The state reader of the small run trains for a few steps only in the tests."""
+    monkeypatch.setattr(reproduce_small, "READER_STEPS", 3)
+
+
 def test_small_run_goes_through(shrunk_constants, tmp_path, capsys):
     assert reproduce_small.main(["--episodes", "2", "--out", str(tmp_path / "data")]) == 0
     out = capsys.readouterr().out
     assert "guard passed" in out and "val h=1: PSNR" in out and "val h=10: PSNR" in out
     assert "changed pairs" in out
+    assert "state reader: speed MAE" in out
     assert (tmp_path / "data" / "test_novel" / "manifest.json").exists()
 
 
@@ -51,6 +58,10 @@ def test_small_run_agrees_with_the_values_it_wrote(expected, capsys):
     assert set(stored["splits"]) == set(splits.SPLITS)
     assert set(stored["val"]) == {"1", "2", "5", "10"}
     assert set(stored["val"]["5"]) == {"copy_last_frame", "mean_frame", "n_changed"}
+    assert set(stored["state_reader"]) == set(reproduce_small.READER_VALUES) | {
+        "still_passed",
+        "shuffled_passed",
+    }
     assert reproduce_small.main(args) == 0
     assert "agrees with the expected values" in capsys.readouterr().out
 
@@ -69,6 +80,12 @@ def test_small_run_agrees_with_the_values_it_wrote(expected, capsys):
             speed_mean=stored["splits"]["train"]["speed_mean"] + 0.1
         ),
         lambda stored: stored["splits"]["test_novel"].update(frames=1),
+        lambda stored: stored["state_reader"].update(
+            speed_mae=stored["state_reader"]["speed_mae"] * 1.5
+        ),
+        lambda stored: stored["state_reader"].update(
+            still_passed=not stored["state_reader"]["still_passed"]
+        ),
     ],
 )
 def test_small_run_fails_on_a_value_that_differs(expected, capsys, change):
@@ -85,6 +102,7 @@ def test_small_run_accepts_differences_of_the_last_digit(expected, capsys):
     stored = json.loads(path.read_text())
     stored["val"]["5"]["copy_last_frame"] += 0.5 * reproduce_small.TOLERANCE_DB
     stored["splits"]["train"]["speed_mean"] += 0.5 * reproduce_small.TOLERANCE_SPEED
+    stored["state_reader"]["d_mae"] *= 1 + 0.5 * reproduce_small.TOLERANCE_READER
     path.write_text(json.dumps(stored))
     assert reproduce_small.main(args) == 0
 
