@@ -18,7 +18,9 @@ run by the test suites, the port under Node. Agreement in the engines of
 actual browsers has not been tested yet. Dataset v1 has passed its guard. The
 log entries `docs/log/0001-stage-1-world.md` and
 `docs/log/0002-stage-1-review.md` have the details; the second corrects and
-extends the first. No model yet.
+extends the first. Stage 2 has begun with the state reader, the instrument
+of the test bench, trained and measured on real frames
+(`docs/log/0003-stage-2-state-reader.md`). No world model yet.
 
 ## Where things are
 

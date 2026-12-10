@@ -28,6 +28,18 @@
       "takeover_share": 0.07125
     }
   },
+  "state_reader": {
+    "d_mae": 0.39307445799226337,
+    "heading_error_mae": 0.04442756378120815,
+    "off_road_brier": 0.0018320739267524797,
+    "shuffled_kept_information": 0.19534099050777753,
+    "shuffled_passed": false,
+    "speed_baseline_mae": 2.783529106565196,
+    "speed_mae": 2.2805944306380823,
+    "still_kept_information": 0.18038092186864274,
+    "still_passed": false
+  },
+  "torch": "2.13.0+cu130",
   "val": {
     "1": {
       "copy_last_frame": 29.638782678610323,

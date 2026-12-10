@@ -1,0 +1,121 @@
+{
+  "config": {
+    "device": "cuda",
+    "reader": {
+      "batch": 256,
+      "hidden": 96,
+      "width": 32
+    },
+    "run_dir": "~/dwm-data/runs/state-reader-seed2"
+  },
+  "created_utc": "2026-12-10T16:31:06Z",
+  "data_manifest_sha256": "52d3bb5c7c49998b914df0d5323626f1171282b88cd51c7a56671a3ae1218085",
+  "duration_s": 15.83,
+  "git_commit": "f1fe26895abfbe142f07316f37e8ea2c4a7de111",
+  "git_dirty": false,
+  "kind": "measure-state-reader",
+  "metrics": {
+    "along_track": {
+      "10": {
+        "baseline_mae": 2.6357247294314416,
+        "n": 1898,
+        "reader_mae": 0.2959747077541935,
+        "seconds": 1.0,
+        "true_speed_mae": 0.2419007271528244
+      },
+      "100": {
+        "baseline_mae": 22.88202446213919,
+        "n": 995,
+        "reader_mae": 2.3251231474373215,
+        "seconds": 10.0,
+        "true_speed_mae": 2.2147374153137207
+      },
+      "20": {
+        "baseline_mae": 5.136156101258649,
+        "n": 1797,
+        "reader_mae": 0.5680538265454353,
+        "seconds": 2.0,
+        "true_speed_mae": 0.47592517733573914
+      },
+      "50": {
+        "baseline_mae": 12.080784723670986,
+        "n": 1495,
+        "reader_mae": 1.2545451532957153,
+        "seconds": 5.0,
+        "true_speed_mae": 1.1182515621185303
+      }
+    },
+    "checkpoint": "~/dwm-data/runs/state-reader-seed2/checkpoint.pt",
+    "checkpoint_sha256": "4eb32a95b5f67308dca74f30e75525b9ab11448199bdecdda19220073f2c7e61",
+    "checkpoint_step": 20000,
+    "d": {
+      "baseline_mae": 1.1759654675473568,
+      "baseline_rmse": 2.871636077793146,
+      "by_kind": {
+        "pursuit": 0.01475925992685135,
+        "random": 0.42868575801168546,
+        "recovery": 0.022138184470529055
+      },
+      "mae": 0.07865760939684793,
+      "n": 19798,
+      "rmse": 0.5573361084052226
+    },
+    "heading_error": {
+      "baseline_mae": 0.08027777996067577,
+      "baseline_rmse": 0.19264330771246463,
+      "by_kind": {
+        "pursuit": 0.0026028430121740717,
+        "random": 0.06174418602367803,
+        "recovery": 0.003902727952087173
+      },
+      "mae": 0.011793970222534391,
+      "n": 19798,
+      "rmse": 0.09505144540785253
+    },
+    "n_windows": 19800,
+    "off_road": {
+      "accuracy": 0.9976767676767677,
+      "baseline_accuracy": 0.9153535353535354,
+      "baseline_brier": 0.07749275372657952,
+      "brier": 0.0020360934183865395,
+      "detected": 0.9958233890214797,
+      "false_alarms": 0.0021518428602957406,
+      "n": 19800
+    },
+    "probes": {
+      "rule": "passed if the speed error under the probe is at least that of the baseline",
+      "shuffled": {
+        "baseline_speed_mae": 2.5365269718002152,
+        "normal_speed_mae": 0.16725552261242588,
+        "passed": true,
+        "speed_mae": 3.260938717028164,
+        "speed_mean": 11.586361758949781
+      },
+      "still": {
+        "baseline_speed_mae": 2.5365269718002152,
+        "normal_speed_mae": 0.16725552261242588,
+        "passed": true,
+        "speed_mae": 11.0089805444901,
+        "speed_mean": 0.7264734323337825
+      }
+    },
+    "speed": {
+      "baseline_mae": 2.5365269718002152,
+      "baseline_rmse": 3.3252706533546057,
+      "by_kind": {
+        "pursuit": 0.11485464266855709,
+        "random": 0.4337572506224417,
+        "recovery": 0.13311659767170145
+      },
+      "mae": 0.16725552261242588,
+      "n": 19800,
+      "rmse": 0.297476623706174
+    },
+    "steps": 20000
+  },
+  "numpy": "2.5.5",
+  "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "schema_version": 1,
+  "seed": 2
+}

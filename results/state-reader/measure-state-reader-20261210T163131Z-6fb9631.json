@@ -1,0 +1,136 @@
+{
+  "config": {
+    "device": "cuda",
+    "reader": {
+      "batch": 256,
+      "hidden": 96,
+      "width": 32
+    },
+    "run_dir": "~/dwm-data/runs/state-reader-seed100"
+  },
+  "created_utc": "2026-12-10T16:31:31Z",
+  "data_manifest_sha256": "52d3bb5c7c49998b914df0d5323626f1171282b88cd51c7a56671a3ae1218085",
+  "duration_s": 17.452,
+  "git_commit": "6fb96310e07e5644876d9e71ce84d0459cdb97a8",
+  "git_dirty": false,
+  "kind": "measure-state-reader",
+  "metrics": {
+    "along_track": {
+      "10": {
+        "baseline_mae": 2.6357247294314416,
+        "n": 1898,
+        "reader_mae": 0.35472227309853077,
+        "reader_vs_true_speed_mae": 0.18560959982300065,
+        "seconds": 1.0,
+        "true_speed_mae": 0.2419007271528244
+      },
+      "100": {
+        "baseline_mae": 22.88202446213919,
+        "n": 995,
+        "reader_mae": 2.782150962149081,
+        "reader_vs_true_speed_mae": 1.2690977961719785,
+        "seconds": 10.0,
+        "true_speed_mae": 2.2147374153137207
+      },
+      "20": {
+        "baseline_mae": 5.136156101258649,
+        "n": 1797,
+        "reader_mae": 0.6797622554091265,
+        "reader_vs_true_speed_mae": 0.33591046670454877,
+        "seconds": 2.0,
+        "true_speed_mae": 0.47592517733573914
+      },
+      "50": {
+        "baseline_mae": 12.080784723670986,
+        "n": 1495,
+        "reader_mae": 1.5144278973640017,
+        "reader_vs_true_speed_mae": 0.711087635867796,
+        "seconds": 5.0,
+        "true_speed_mae": 1.1182515621185303
+      }
+    },
+    "checkpoint": "~/dwm-data/runs/state-reader-seed100/checkpoint.pt",
+    "checkpoint_sha256": "e31b24da795814438a82f143368b80380e4d763c789858396a3a14b9d789c193",
+    "checkpoint_step": 3000,
+    "d": {
+      "baseline_mae": 1.1759654675473568,
+      "baseline_rmse": 2.871636077793146,
+      "by_kind": {
+        "pursuit": 0.021222727901305413,
+        "random": 0.7443380926186884,
+        "recovery": 0.031432068884805445
+      },
+      "mae": 0.13218053375793326,
+      "n": 19798,
+      "rmse": 0.9490356027913416
+    },
+    "heading_error": {
+      "baseline_mae": 0.08027777996067577,
+      "baseline_rmse": 0.19264330771246463,
+      "by_kind": {
+        "pursuit": 0.004215239107507368,
+        "random": 0.09397643300283075,
+        "recovery": 0.006142174486292494
+      },
+      "mae": 0.01815349315368911,
+      "n": 19798,
+      "rmse": 0.12567790332914164
+    },
+    "n_windows": 19800,
+    "off_road": {
+      "accuracy": 0.9974747474747475,
+      "baseline_accuracy": 0.9153535353535354,
+      "baseline_brier": 0.07749275372657952,
+      "brier": 0.0021029814504161903,
+      "detected": 0.9934367541766109,
+      "false_alarms": 0.0021518428602957406,
+      "n": 19800
+    },
+    "probes": {
+      "information_rule": "passed if the probe keeps at most 0.2 of the information on the speed, by a line fitted on half of the tracks and scored on the other half",
+      "rule": "passed if the speed error under the probe is at least that of the baseline",
+      "shuffled": {
+        "baseline_speed_mae": 2.5365269718002152,
+        "constant_mae": 2.5439136028289795,
+        "kept_information": 0.13153196848312987,
+        "line_mae": 2.2093076389978727,
+        "normal_kept_information": 0.905019864861343,
+        "normal_speed_mae": 0.25318977105261925,
+        "passed": true,
+        "passed_information": true,
+        "speed_mae": 3.620080168022106,
+        "speed_mean": 8.640697775079746
+      },
+      "still": {
+        "baseline_speed_mae": 2.5365269718002152,
+        "constant_mae": 2.5439136028289795,
+        "kept_information": 0.028593441830419453,
+        "line_mae": 2.4711743572048763,
+        "normal_kept_information": 0.905019864861343,
+        "normal_speed_mae": 0.25318977105261925,
+        "passed": true,
+        "passed_information": true,
+        "speed_mae": 10.466543496694284,
+        "speed_mean": 1.2779134018734248
+      }
+    },
+    "speed": {
+      "baseline_mae": 2.5365269718002152,
+      "baseline_rmse": 3.3252706533546057,
+      "by_kind": {
+        "pursuit": 0.16069704853123687,
+        "random": 0.717754041771671,
+        "recovery": 0.19643374267250602
+      },
+      "mae": 0.25318977105261925,
+      "n": 19800,
+      "rmse": 0.4933928583360186
+    },
+    "steps": 3000
+  },
+  "numpy": "2.5.5",
+  "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "schema_version": 1,
+  "seed": 100
+}
