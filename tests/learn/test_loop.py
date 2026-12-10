@@ -160,7 +160,8 @@ def test_the_run_record_holds_everything_to_trace_the_run(tmp_path):
     assert metrics["started_at_step"] == 0 and metrics["session"] == 1
     assert metrics["train_seconds"] > 0 and metrics["steps_per_second"] > 0
     assert [h["step"] for h in metrics["history"]] == [2, 4, 6, 8, 10, 12]
-    assert set(metrics["history"][0]) == {"step", "lr", "loss", "mse", "grad_norm"}
+    assert set(metrics["history"][0]) == {"step", "n_steps", "lr", "loss", "mse", "grad_norm"}
+    assert [h["n_steps"] for h in metrics["history"]] == [2] * 6
     assert [e["step"] for e in metrics["evaluations"]] == [6, 12]
     assert "value" in metrics["evaluations"][-1]
     from dwm.data.build import file_sha256
@@ -177,12 +178,15 @@ def test_a_stop_keeps_a_checkpoint_and_a_record(tmp_path):
     assert torch.load(result.checkpoint, weights_only=True)["step"] == 3
     metrics = read_run_record(result.record)["metrics"]
     assert metrics["status"] == "stopped" and metrics["step"] == 3
+    # the step after the last log gets an entry of its own, no step goes unlogged
+    assert [(h["step"], h["n_steps"]) for h in metrics["history"]] == [(2, 2), (3, 1)]
 
     later = train(Toy(), config(), tmp_path / "run", tmp_path / "rec")
     second = read_run_record(later.record)["metrics"]
     assert second["started_at_step"] == 3 and second["session"] == 2
     # the history of the first session is carried on
-    assert [h["step"] for h in second["history"]] == [2, 4, 6, 8, 10, 12]
+    assert [h["step"] for h in second["history"]] == [2, 3, 4, 6, 8, 10, 12]
+    assert sum(h["n_steps"] for h in second["history"]) == 12
 
 
 def test_the_run_pauses_before_its_deadline(tmp_path):
@@ -241,6 +245,99 @@ def test_an_evaluation_without_interval_runs_once_at_the_end(tmp_path):
     result = train(task, config(eval_every=0), tmp_path / "run", tmp_path / "rec")
     assert len(task.evaluated) == 1
     assert [e["step"] for e in read_run_record(result.record)["metrics"]["evaluations"]] == [12]
+
+
+def test_a_stop_after_a_loss_that_is_not_finite_keeps_the_good_checkpoint(tmp_path):
+    stop = threading.Event()
+    task = Toy(nan_at=5, on_batch=lambda step: stop.set() if step == 5 else None)
+    c = config(log_every=4, checkpoint_every=4)
+    result = train(task, c, tmp_path / "run", tmp_path / "rec", stop=stop)
+    assert result.status == "diverged" and result.step == 4
+    assert torch.load(result.checkpoint, weights_only=True)["step"] == 4
+
+
+def test_a_checkpoint_between_two_log_entries_is_written_only_if_the_losses_are_finite(tmp_path):
+    c = config(log_every=4, checkpoint_every=3)
+    result = train(Toy(nan_at=4), c, tmp_path / "run", tmp_path / "rec")
+    assert result.status == "diverged" and result.step == 3
+    assert torch.load(result.checkpoint, weights_only=True)["step"] == 3
+
+
+def test_the_deadline_counts_the_time_of_an_evaluation(tmp_path):
+    now = [1000.0]
+
+    def clock():
+        now[0] += 1.0
+        return now[0]
+
+    class SlowEvaluation(Toy):
+        def evaluate(self, model, device):
+            now[0] += 30.0
+            return super().evaluate(model, device)
+
+    result = train(
+        SlowEvaluation(), config(steps=100, eval_every=5), tmp_path / "run", tmp_path / "rec",
+        deadline=1080.0, deadline_margin_s=5.0, clock=clock,
+    )
+    assert result.status == "paused" and now[0] <= 1080.0
+
+
+def test_other_data_does_not_continue_a_run(tmp_path):
+    stop = threading.Event()
+    task = Toy(on_batch=lambda step: stop.set() if step == 1 else None)
+    train(task, config(), tmp_path / "run", tmp_path / "rec", stop=stop)
+    other = Toy()
+    other.data_manifest_sha256 = "cd" * 32
+    with pytest.raises(ResumeMismatchError, match="data"):
+        train(other, config(), tmp_path / "run", tmp_path / "rec")
+
+
+class Averaging(Toy):
+    """A task with a state of its own: a running mean of the loss, as an EMA would be."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.mean = torch.zeros(())
+        self.seen = 0
+
+    def loss(self, model, batch, step):
+        parts = super().loss(model, batch, step)
+        self.mean = 0.9 * self.mean + 0.1 * parts["mse"]
+        self.seen += 1
+        return parts
+
+    def state_dict(self):
+        return {"mean": self.mean.clone(), "seen": self.seen}
+
+    def load_state_dict(self, state):
+        self.mean, self.seen = state["mean"].clone(), int(state["seen"])
+
+
+def test_the_state_of_a_task_is_saved_and_restored(tmp_path):
+    whole = Averaging()
+    train(whole, config(), tmp_path / "a", tmp_path / "rec")
+    stop = threading.Event()
+    first = Averaging(on_batch=lambda step: stop.set() if step == 5 else None)
+    train(first, config(), tmp_path / "b", tmp_path / "rec", stop=stop)
+    rest = Averaging()
+    train(rest, config(), tmp_path / "b", tmp_path / "rec")
+    assert rest.seen == 12 and torch.equal(rest.mean, whole.mean)
+
+
+def test_a_failing_final_evaluation_keeps_the_final_checkpoint(tmp_path):
+    class Broken(Toy):
+        def evaluate(self, model, device):
+            raise RuntimeError("evaluation broke")
+
+    with pytest.raises(RuntimeError, match="evaluation broke"):
+        train(Broken(), config(), tmp_path / "run", tmp_path / "rec")
+    assert torch.load(tmp_path / "run" / loop.CHECKPOINT, weights_only=True)["step"] == 12
+    # the next call only evaluates, then the run is finished
+    task = Toy()
+    result = train(task, config(), tmp_path / "run", tmp_path / "rec")
+    assert result.status == "finished" and len(task.evaluated) == 1
+    metrics = read_run_record(result.record)["metrics"]
+    assert [e["step"] for e in metrics["evaluations"]] == [12] and metrics["started_at_step"] == 12
 
 
 def test_a_crash_leaves_a_record_and_the_last_checkpoint(tmp_path):

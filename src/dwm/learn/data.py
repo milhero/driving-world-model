@@ -117,10 +117,11 @@ def load_split(
     """Loads part ``split`` of the dataset below ``data_dir`` into memory.
 
     ``guard_summary`` is the summary of a guard run that passed on this very
-    data. ``episodes`` loads only the first episodes and reads only the shards
-    that hold them. Raises ``ClosedSplitError`` for a part outside of
-    ``OPEN_SPLITS`` and ``build.DatasetError`` if the data is not what its
-    manifest and the guard summary describe.
+    data. ``episodes`` loads only the first episodes, from the shards that
+    hold them; the checksums of all shards of the part are checked even so.
+    Raises ``ClosedSplitError`` for a part outside of ``OPEN_SPLITS`` and
+    ``build.DatasetError`` if the data is not what its manifest and the guard
+    summary describe.
     """
     if split not in OPEN_SPLITS:
         raise ClosedSplitError(

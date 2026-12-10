@@ -11,8 +11,9 @@ IDLE = GpuReading(memory_used_mib=153.0, utilization_pct=0.0, processes=())
 
 
 def reasons(reading=IDLE, processes=(), patterns=(), deadline=NOW + 3600, **kw):
+    listed = None if processes is None else list(processes)
     return gpu.reasons_not_to_start(
-        reading, list(processes), list(patterns), own_pid=42, deadline=deadline, now=NOW, **kw
+        reading, listed, list(patterns), own_pid=42, deadline=deadline, now=NOW, **kw
     )
 
 
@@ -68,6 +69,22 @@ def test_a_deadline_too_close_blocks_the_start(left):
 def test_all_reasons_are_named_together():
     busy = GpuReading(9000.0, 90.0, ((5, "x"),))
     assert len(reasons(busy, deadline=NOW)) == 4
+
+
+def test_a_process_list_that_cannot_be_read_blocks_when_patterns_are_set():
+    (why,) = reasons(processes=None, patterns=[re.compile("train_big")])
+    assert "process list" in why
+    assert reasons(processes=None, patterns=[]) == []
+
+
+def test_the_threshold_of_an_idle_card_can_be_set_on_the_machine(tmp_path, monkeypatch):
+    monkeypatch.setenv("DWM_GPU_IDLE_MEMORY_MIB", "400")
+    with pytest.raises(GpuBusyError, match="500"):
+        with fake_claim(tmp_path, reading=GpuReading(500.0, 0.0, ())):
+            pass
+    monkeypatch.delenv("DWM_GPU_IDLE_MEMORY_MIB")
+    with fake_claim(tmp_path, reading=GpuReading(500.0, 0.0, ())):
+        pass
 
 
 def test_the_local_list_of_patterns(tmp_path):

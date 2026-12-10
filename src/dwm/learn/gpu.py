@@ -9,14 +9,16 @@ once, when
 
 - ``nvidia-smi`` cannot be read,
 - another process is listed as using the GPU,
-- more memory is in use than an idle card shows (``IDLE_MEMORY_MIB``), or
-  the card is busy (``BUSY_UTILIZATION_PCT``), which also catches a process
-  that ``nvidia-smi`` does not list,
+- more memory is in use than an idle card shows (``IDLE_MEMORY_MIB``, or
+  the value of ``DWM_GPU_IDLE_MEMORY_MIB`` on a machine whose idle card
+  shows more or less), or the card is busy (``BUSY_UTILIZATION_PCT``), which
+  also catches a process that ``nvidia-smi`` does not list,
 - a running process matches a pattern of the local list
   ``~/.config/dwm/gpu-blockers`` (or the file named by ``DWM_GPU_BLOCKERS``):
   one regular expression per line, matched against the command line, for
   trainings of other projects on this machine that also run between their
-  GPU phases,
+  GPU phases; if patterns are set but the processes cannot be listed, the
+  start is refused as well,
 - less than ``min_seconds`` are left until the deadline, or
 - another training of this project holds the lock file.
 
@@ -47,7 +49,7 @@ except ImportError:  # Windows
     fcntl = None
     import msvcrt
 
-IDLE_MEMORY_MIB = 1024.0  # an idle card under WSL2 shows about 150 MiB
+IDLE_MEMORY_MIB = 1024.0  # memory in use by the host's desktop counts as well
 BUSY_UTILIZATION_PCT = 20.0
 MIN_SECONDS = 600.0
 DEFAULT_LOCK = Path.home() / ".cache" / "dwm" / "gpu.lock"
@@ -109,15 +111,20 @@ def parse_process_list(text: str) -> list[tuple[int, str]]:
     return found
 
 
-def process_list() -> list[tuple[int, str]]:
-    """Every running process with its command line; empty where ``ps`` is missing."""
+def process_list() -> list[tuple[int, str]] | None:
+    """Every running process with its command line; None if ``ps`` is missing or fails."""
     try:
         out = subprocess.run(
             ["ps", "-eo", "pid=,args="], check=True, capture_output=True, text=True, timeout=10
         )
     except (OSError, subprocess.SubprocessError):
-        return []
+        return None
     return parse_process_list(out.stdout)
+
+
+def idle_threshold_mib() -> float:
+    """The most memory an idle card of this machine shows, read when called."""
+    return float(os.environ.get("DWM_GPU_IDLE_MEMORY_MIB", IDLE_MEMORY_MIB))
 
 
 def read_patterns(path: Path) -> list[re.Pattern]:
@@ -138,7 +145,7 @@ def read_patterns(path: Path) -> list[re.Pattern]:
 
 def reasons_not_to_start(
     reading: GpuReading | None,
-    processes: list[tuple[int, str]],
+    processes: list[tuple[int, str]] | None,
     patterns: list[re.Pattern],
     *,
     own_pid: int,
@@ -163,9 +170,13 @@ def reasons_not_to_start(
             )
         if reading.utilization_pct >= BUSY_UTILIZATION_PCT:
             reasons.append(f"the GPU is {reading.utilization_pct:.0f} % busy")
-    for pid, args in processes:
-        if pid != own_pid and any(p.search(args) for p in patterns):
-            reasons.append(f"process {pid} is on the local list: {args}")
+    if processes is None:
+        if patterns:
+            reasons.append("the process list cannot be read, so the local list cannot be checked")
+    else:
+        for pid, args in processes:
+            if pid != own_pid and any(p.search(args) for p in patterns):
+                reasons.append(f"process {pid} is on the local list: {args}")
     left = deadline - now
     if left < min_seconds:
         reasons.append(
@@ -199,12 +210,14 @@ def claim(
     min_seconds: float = MIN_SECONDS,
     lock_path: Path | None = None,
     patterns_path: Path | None = None,
-    idle_memory_mib: float = IDLE_MEMORY_MIB,
+    idle_memory_mib: float | None = None,
     reader: Callable[[], GpuReading | None] | None = None,
-    lister: Callable[[], list[tuple[int, str]]] | None = None,
+    lister: Callable[[], list[tuple[int, str]] | None] | None = None,
     now: Callable[[], float] = time.time,
 ) -> Iterator[None]:
     """Holds the GPU for this process, or raises ``GpuBusyError`` with every reason."""
+    if idle_memory_mib is None:
+        idle_memory_mib = idle_threshold_mib()
     with _exclusive(lock_path or DEFAULT_LOCK):
         reasons = reasons_not_to_start(
             (reader or read_nvidia_smi)(),
