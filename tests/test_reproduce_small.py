@@ -58,10 +58,9 @@ def test_small_run_agrees_with_the_values_it_wrote(expected, capsys):
     assert set(stored["splits"]) == set(splits.SPLITS)
     assert set(stored["val"]) == {"1", "2", "5", "10"}
     assert set(stored["val"]["5"]) == {"copy_last_frame", "mean_frame", "n_changed"}
-    assert set(stored["state_reader"]) == set(reproduce_small.READER_VALUES) | {
-        "still_passed",
-        "shuffled_passed",
-    }
+    assert set(stored["state_reader"]) == set(reproduce_small.READER_VALUES) | set(
+        reproduce_small.KEPT_VALUES
+    ) | {"still_passed", "shuffled_passed"}
     assert reproduce_small.main(args) == 0
     assert "agrees with the expected values" in capsys.readouterr().out
 
@@ -103,7 +102,40 @@ def test_small_run_accepts_differences_of_the_last_digit(expected, capsys):
     stored["val"]["5"]["copy_last_frame"] += 0.5 * reproduce_small.TOLERANCE_DB
     stored["splits"]["train"]["speed_mean"] += 0.5 * reproduce_small.TOLERANCE_SPEED
     stored["state_reader"]["d_mae"] *= 1 + 0.5 * reproduce_small.TOLERANCE_READER
+    stored["state_reader"]["off_road_brier"] += 0.5 * reproduce_small.TOLERANCE_BRIER
     path.write_text(json.dumps(stored))
+    assert reproduce_small.main(args) == 0
+
+
+def reader_values(**changed):
+    values = dict.fromkeys(reproduce_small.READER_VALUES, 1.0)
+    values.update(dict.fromkeys(reproduce_small.KEPT_VALUES, 0.5))
+    values.update(still_passed=True, shuffled_passed=False, **changed)
+    return {"splits": {}, "val": {}, "state_reader": values}
+
+
+def test_a_small_brier_score_is_compared_with_an_absolute_tolerance():
+    near = 0.5 * reproduce_small.TOLERANCE_BRIER
+    got = reader_values(off_road_brier=0.001)
+    assert reproduce_small._differences(got, reader_values(off_road_brier=0.001 + near)) == []
+    far = reader_values(off_road_brier=0.001 + 2 * reproduce_small.TOLERANCE_BRIER)
+    assert reproduce_small._differences(got, far)
+
+
+def test_small_run_fails_when_the_state_reader_is_missing_from_the_expected_values(
+    expected, capsys
+):
+    path, args = expected
+    stored = json.loads(path.read_text())
+    del stored["state_reader"]
+    path.write_text(json.dumps(stored))
+    assert reproduce_small.main(args) == 1
+    assert "state reader" in capsys.readouterr().out
+
+
+def test_small_run_can_be_repeated_into_the_same_folder(shrunk_constants, tmp_path):
+    args = ["--episodes", "2", "--out", str(tmp_path / "data")]
+    assert reproduce_small.main(args) == 0
     assert reproduce_small.main(args) == 0
 
 
@@ -127,3 +159,4 @@ def test_stored_expected_values_belong_to_this_code_and_the_default_run():
     assert stored["sim_version_hash"] == build.sim_version_hash()
     assert stored["episodes"] == reproduce_small.DEFAULT_EPISODES
     assert stored["episode_steps"] == splits.EPISODE_STEPS
+    assert "state_reader" in stored and "torch" in stored

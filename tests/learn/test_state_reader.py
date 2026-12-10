@@ -1,3 +1,4 @@
+import json
 import math
 
 import numpy as np
@@ -144,6 +145,14 @@ def test_the_task_names_both_parts_and_its_norms_come_from_train(parts):
     assert np.allclose(task.stats.mean, expected.mean)
 
 
+def test_the_truth_of_a_window_is_the_state_of_its_last_frame(parts):
+    _, val = parts
+    truth, valid = sr.window_truth(val)
+    for k in range(val.n_frames - sr.STACK + 1):
+        assert np.array_equal(truth[:, k], val.states[:, k + sr.STACK - 1][:, [1, 2, 3, 5]])
+        assert np.array_equal(valid[:, k], val.valid[:, k + sr.STACK - 1])
+
+
 def test_predictions_cover_every_window_that_ends_at_frame_three_or_later(parts):
     train, val = parts
     model = small_reader(train)
@@ -215,6 +224,32 @@ def test_position_along_the_track_from_summed_speed():
     assert got["10"]["n"] == 2 and got["20"]["n"] == 1
 
 
+def ramp(frames=40):
+    """A speed that changes from frame to frame and the distance it covers, summed alike."""
+    speed = np.arange(frames, dtype=np.float64)[None] + 5.0
+    steps = sr.FRAME_SECONDS * (speed[:, 1:] + speed[:, :-1]) / 2
+    along = np.concatenate([np.zeros((1, 1)), np.cumsum(steps, axis=1)], axis=1)
+    return speed, along
+
+
+def test_a_reading_of_each_frame_is_summed_with_the_truth_of_the_same_frame():
+    speed, along = ramp()
+    valid = np.ones_like(speed, dtype=bool)
+    got = sr.along_track(speed[:, sr.STACK - 1 :], speed, along, valid, stats(), horizons=(10, 20))
+    assert got["10"]["reader_mae"] == pytest.approx(0.0, abs=1e-9)
+    assert got["20"]["reader_mae"] == pytest.approx(0.0, abs=1e-9)
+
+
+def test_the_error_of_the_reader_alone_is_reported_beside_the_summing():
+    speed, along = ramp()
+    along = along * 1.1  # the speed is not the whole progress along the centre line
+    valid = np.ones_like(speed, dtype=bool)
+    reading = speed[:, sr.STACK - 1 :] + 2.0
+    got = sr.along_track(reading, speed, along, valid, stats(), horizons=(10,))
+    assert got["10"]["reader_vs_true_speed_mae"] == pytest.approx(10 * sr.FRAME_SECONDS * 2.0)
+    assert got["10"]["true_speed_mae"] > 0.0
+
+
 def test_position_along_the_track_skips_stretches_with_an_invalid_frame():
     s = stats()
     speed = np.full((1, 30), 10.0)
@@ -254,6 +289,49 @@ def test_the_shuffled_probe_never_keeps_the_true_order():
     assert len({tuple(row) for row in order.tolist()}) > 10
 
 
+def information_case(reading_of):
+    rng = np.random.default_rng(5)
+    truth = rng.uniform(2.0, 18.0, size=(8, 30))
+    groups = np.repeat(np.arange(4), 2)  # four tracks of two episodes
+    return sr.kept_information(reading_of(truth, rng), truth, groups)
+
+
+def test_a_reading_that_is_off_by_a_constant_or_a_factor_still_keeps_all_information():
+    assert information_case(lambda truth, rng: truth - 3.0)["kept"] == pytest.approx(1.0, abs=1e-6)
+    assert information_case(lambda truth, rng: 0.5 * truth + 3.0)["kept"] == pytest.approx(
+        1.0, abs=1e-6
+    )
+
+
+def test_a_reading_that_knows_nothing_keeps_no_information():
+    constant = information_case(lambda truth, rng: np.full_like(truth, 1.3))
+    assert constant["kept"] == pytest.approx(0.0, abs=1e-6)
+    noise = information_case(lambda truth, rng: rng.normal(size=truth.shape))
+    assert abs(noise["kept"]) < 0.05
+
+
+def test_information_is_fitted_on_some_tracks_and_measured_on_the_others():
+    rng = np.random.default_rng(1)
+    truth = rng.uniform(2.0, 18.0, size=(8, 30))
+    groups = np.repeat(np.arange(4), 2)
+    # A reading that matches the truth on two tracks and is noise on the other two
+    # keeps nothing: what is fitted on one half does not carry over to the other.
+    reading = np.where(np.isin(groups, [0, 1])[:, None], truth, rng.normal(size=truth.shape))
+    assert sr.kept_information(reading, truth, groups)["kept"] < 0.2
+
+
+def test_the_probe_draws_from_a_stream_of_its_own():
+    old = np.random.default_rng([3, sr.PURPOSE_PROBE]).integers(0, 1000, size=8)
+    dataset = np.random.default_rng([3, sr.PURPOSE_PROBE, 0]).integers(0, 1000, size=8)
+    probe = sr.probe_rng(3).integers(0, 1000, size=8)
+    assert not np.array_equal(probe, old) and not np.array_equal(probe, dataset)
+
+
+def test_a_probe_passes_on_information_when_it_keeps_little():
+    assert sr.information_passed(0.0) and sr.information_passed(sr.KEPT_LIMIT)
+    assert not sr.information_passed(sr.KEPT_LIMIT + 0.01)
+
+
 def test_a_probe_passes_when_the_speed_is_no_longer_read():
     assert sr.probe_passed(speed_mae=3.0, baseline_mae=2.9)
     assert sr.probe_passed(speed_mae=2.9, baseline_mae=2.9)
@@ -280,10 +358,33 @@ def test_train_and_measure_write_records_on_the_tiny_dataset(tiny_dataset, guard
     (measured,) = records.glob("measure-state-reader-*.json")
     metrics = read_run_record(measured)["metrics"]
     assert {"d", "heading_error", "speed", "off_road", "along_track", "probes"} <= set(metrics)
-    assert set(metrics["probes"]) == {"still", "shuffled", "rule"}
+    assert set(metrics["probes"]) == {"still", "shuffled", "rule", "information_rule"}
+    assert {"passed", "kept_information", "passed_information"} <= set(metrics["probes"]["still"])
+    for name in ("still", "shuffled"):
+        probe = metrics["probes"][name]
+        assert probe["passed_information"] == sr.information_passed(probe["kept_information"])
+        assert probe["passed"] == sr.probe_passed(probe["speed_mae"], probe["baseline_speed_mae"])
     assert metrics["checkpoint_sha256"]
     # 4 episodes of 13 frames: windows end at frames 3 to 12
     assert metrics["n_windows"] == 4 * 10
+
+
+def test_measure_refuses_a_val_other_than_the_one_of_the_training(
+    tiny_dataset, guard_summary, tmp_path
+):
+    common = ["--data", str(tiny_dataset), "--summary", str(guard_summary)]
+    small = ["--width", "8", "--hidden", "8", "--batch", "4", "--steps", "2"]
+    runs, records = tmp_path / "runs", tmp_path / "records"
+    place = ["--runs", str(runs), "--records", str(records)]
+    sr.main(["train", *common, *small, "--seed", "0", *place])
+    path = runs / "state-reader-seed0" / "checkpoint.pt"
+    saved = torch.load(path, weights_only=True)
+    described = json.loads(saved["task"])
+    described["val_manifest_sha256"] = "ab" * 32
+    saved["task"] = json.dumps(described)
+    torch.save(saved, path)
+    with pytest.raises(ValueError, match="val"):
+        sr.main(["measure", *common, "--run", str(path.parent), "--records", str(records)])
 
 
 def test_train_on_a_gpu_needs_a_deadline(tiny_dataset, guard_summary, tmp_path):

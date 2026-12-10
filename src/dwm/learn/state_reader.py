@@ -33,12 +33,20 @@ mean of ``train`` for every frame:
   trapezoid rule over 1, 2, 5 and 10 seconds from the starts ``STACK - 1``,
   ``STACK - 1 + START_EVERY`` and so on, only over stretches whose frames are
   all valid. The same sum over the true speed shows the error of summing
-  itself, the sum over the mean speed of ``train`` is the baseline;
+  itself, since speed is not the whole progress along the centre line; the
+  distance between the two sums is the error of the reader alone; the sum
+  over the mean speed of ``train`` is the baseline;
 - two probes of whether the speed comes from motion: ``still`` shows the
   last frame ``STACK`` times, ``shuffled`` shows the frames of each window in
   a random order other than the true one. A probe is passed when the speed
-  error under it is at least that of the baseline, that is when the speed is
-  no longer read.
+  error under it is at least that of the baseline. That rule was set before
+  the first run. Since a reading that is merely shifted or scaled also has a
+  large error, each probe further reports the information it keeps: the
+  reading is mapped onto the true speed by a straight line fitted on half of
+  the tracks of ``val`` and scored on the other half, both ways, and
+  compared with a constant fitted alike. ``kept`` is the share of the error
+  of that constant that the line removes; a probe keeps no information worth
+  the name when ``kept`` is at most ``KEPT_LIMIT``.
 """
 
 from __future__ import annotations
@@ -72,6 +80,11 @@ HORIZONS = tuple(round(seconds / FRAME_SECONDS) for seconds in (1, 2, 5, 10))  #
 START_EVERY = 10  # frames between two starts of a stretch along the track
 PURPOSE_PROBE = 6  # random stream of the shuffled probe, after those of ``dwm.learn``
 PROBE_RULE = "passed if the speed error under the probe is at least that of the baseline"
+KEPT_LIMIT = 0.2
+INFORMATION_RULE = (
+    f"passed if the probe keeps at most {KEPT_LIMIT} of the information on the speed, "
+    "by a line fitted on half of the tracks and scored on the other half"
+)
 
 # Training recipe of the reader.
 STEPS = 20_000
@@ -224,7 +237,7 @@ class ReaderTask:
 
     def evaluate(self, model, device: torch.device) -> dict:
         z = _read(model, self.val, device)
-        truth, valid = _truth(self.val)
+        truth, valid = window_truth(self.val)
         parts = reader_loss(
             z.reshape(-1, 4),
             torch.from_numpy(truth.reshape(-1, 4)),
@@ -239,7 +252,7 @@ class ReaderTask:
         }
 
 
-def _truth(data: SplitData) -> tuple[np.ndarray, np.ndarray]:
+def window_truth(data: SplitData) -> tuple[np.ndarray, np.ndarray]:
     """Targets and validity of the windows of ``data`` that end at frame ``STACK - 1`` or later."""
     truth = data.states[:, STACK - 1 :][..., list(TARGET_COLUMNS)].astype(np.float32)
     return truth, data.valid[:, STACK - 1 :]
@@ -335,7 +348,7 @@ def along_track(reading: np.ndarray, speed: np.ndarray, along: np.ndarray, valid
         starts = range(STACK - 1, last - h + 1, start_every)
         if not starts:
             continue
-        found = {"reader": [], "true_speed": [], "baseline": []}
+        found = {"reader": [], "true_speed": [], "reader_vs_true_speed": [], "baseline": []}
         for e in range(speed.shape[0]):
             for t in starts:
                 if not valid[e, t : t + h + 1].all():
@@ -347,6 +360,10 @@ def along_track(reading: np.ndarray, speed: np.ndarray, along: np.ndarray, valid
                     summed = FRAME_SECONDS * (values.sum() - (values[0] + values[-1]) / 2)
                     found[name].append(abs(summed - truth))
                 found["baseline"].append(abs(h * FRAME_SECONDS * stats.mean[2] - truth))
+                gap = reading[e, k : k + h + 1] - speed[e, t : t + h + 1]
+                found["reader_vs_true_speed"].append(
+                    FRAME_SECONDS * abs(gap.sum() - (gap[0] + gap[-1]) / 2)
+                )
         n = len(found["reader"])
         out[str(h)] = {
             "seconds": h * FRAME_SECONDS,
@@ -374,28 +391,74 @@ def probe_passed(speed_mae: float, baseline_mae: float) -> bool:
     return speed_mae >= baseline_mae
 
 
+def information_passed(kept: float) -> bool:
+    return kept <= KEPT_LIMIT
+
+
+def probe_rng(seed: int) -> np.random.Generator:
+    """The random stream of the shuffled probe of a run with seed ``seed``."""
+    return np.random.default_rng([int(seed), 0, PURPOSE_PROBE])
+
+
+def kept_information(reading: np.ndarray, truth: np.ndarray, groups: np.ndarray) -> dict:
+    """How much a reading still knows about the truth, whatever its offset and scale.
+
+    ``reading`` and ``truth`` are (episodes, windows), ``groups`` names the
+    track of each episode. A line ``a + b * reading`` and a constant are fitted
+    by least squares on the episodes of one half of the tracks and scored by
+    their mean absolute error on the other half, then the other way round.
+    ``kept`` is ``1 - error of the line / error of the constant``: 1 for a
+    reading that is the truth up to offset and scale, about 0 for one that
+    knows nothing.
+    """
+    tracks = np.unique(groups)
+    first = np.isin(groups, tracks[: max(len(tracks) // 2, 1)])
+    if first.all():  # one track only: the halves are halves of its episodes
+        first = np.arange(len(groups)) < max(len(groups) // 2, 1)
+    line, constant = [], []
+    for fit, score in ((first, ~first), (~first, first)):
+        x, y = reading[fit].ravel(), truth[fit].ravel()
+        design = np.stack([np.ones_like(x), x], axis=1)
+        (a, b), *_ = np.linalg.lstsq(design, y, rcond=None)
+        line.append(np.abs(a + b * reading[score] - truth[score]).ravel())
+        constant.append(np.abs(y.mean() - truth[score]).ravel())
+    line_mae = float(np.concatenate(line).mean())
+    constant_mae = float(np.concatenate(constant).mean())
+    return {
+        "line_mae": line_mae,
+        "constant_mae": constant_mae,
+        "kept": 1.0 - line_mae / constant_mae if constant_mae > 0 else 0.0,
+    }
+
+
 def measure(model: StateReader, val: SplitData, device, seed: int) -> dict:
     """Everything the module lists under "Measuring", as plain values."""
     model.eval()
     stats = model.stats()
-    truth, valid = _truth(val)
+    truth, valid = window_truth(val)
     pred = predict(model, val, device)
     out = {"n_windows": int(valid.size), **errors(pred, truth, valid, stats, val.driver_kind)}
     out["along_track"] = along_track(
         pred[..., 2], val.states[..., 3], val.states[..., S_COLUMN], val.valid, stats
     )
     baseline = out["speed"]["baseline_mae"]
-    out["probes"] = {"rule": PROBE_RULE}
+    normal = kept_information(pred[..., 2], truth[..., 2], val.track_seed)
+    out["probes"] = {"rule": PROBE_RULE, "information_rule": INFORMATION_RULE}
     for name, transform in (("still", static_stack), ("shuffled", shuffled_stack)):
-        rng = np.random.default_rng([int(seed), PURPOSE_PROBE])
-        probed = predict(model, val, device, transform=transform, rng=rng)[..., 2]
+        probed = predict(model, val, device, transform=transform, rng=probe_rng(seed))[..., 2]
         mae = float(np.abs(probed - truth[..., 2]).mean())
+        kept = kept_information(probed, truth[..., 2], val.track_seed)
         out["probes"][name] = {
             "speed_mae": mae,
             "speed_mean": float(probed.mean()),
             "normal_speed_mae": out["speed"]["mae"],
             "baseline_speed_mae": baseline,
             "passed": probe_passed(mae, baseline),
+            "kept_information": kept["kept"],
+            "line_mae": kept["line_mae"],
+            "constant_mae": kept["constant_mae"],
+            "normal_kept_information": normal["kept"],
+            "passed_information": information_passed(kept["kept"]),
         }
     return out
 
@@ -466,6 +529,10 @@ def _measure(args, parser) -> int:
     model, saved = load_reader(args.run)
     described, loop = json.loads(saved["task"]), json.loads(saved["loop"])
     val = load_split(args.data, "val", args.summary)
+    if described["val_manifest_sha256"] != val.manifest_sha256:
+        raise ValueError(
+            f"the val of {args.data} is not the val the reader in {args.run} was chosen on"
+        )
     with _claim(device, deadline):
         metrics = measure(model.to(device), val, device, loop["seed"])
     metrics.update(

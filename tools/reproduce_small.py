@@ -13,8 +13,11 @@ The run then compares what it measured with the values stored in
 ``tools/reproduce_small.expected.json``: per split the number of frames, the
 shares of frames beside the road and of takeover steps and the mean speed,
 per horizon both baselines on ``val``, and the measures of the state reader
-with the outcome of its two probes. The stored values were written on one
-machine. Another operating system gives numbers that differ in the last
+with the outcome of its two probes. The small reader trains too briefly to
+learn motion: it reads speed mostly from single frames, so both probes fail
+here. The comparison checks that the path gives the same numbers, not that
+the reader is good. The stored values were written on one machine, with the
+version of PyTorch they name. Another operating system gives numbers that differ in the last
 digit, so the comparison allows the small tolerances named below. The exit
 status is 0 only if every step goes through and every value agrees.
 
@@ -31,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 import tempfile
 import time
@@ -50,7 +54,10 @@ TOLERANCE_SPEED = 0.01  # mean speed of a split, in metres per second
 READER = {"width": 8, "hidden": 32, "batch": 32}
 READER_STEPS = 300
 TOLERANCE_READER = 0.1
+TOLERANCE_BRIER = 0.002  # absolute: a few frames near 0.5 move a small Brier score by a large share
+TOLERANCE_KEPT = 0.05  # absolute, for the information a probe keeps
 READER_VALUES = ("d_mae", "heading_error_mae", "speed_mae", "speed_baseline_mae", "off_road_brier")
+KEPT_VALUES = ("still_kept_information", "shuffled_kept_information")
 
 # Values of the guard summary that are compared per split, with their tolerance.
 SPLIT_VALUES = {
@@ -83,10 +90,17 @@ def _differences(got: dict, want: dict) -> list[str]:
         for name in ("copy_last_frame", "mean_frame"):
             compare(f"val h={h} {name}", a.get(name), b.get(name), TOLERANCE_DB)
     a, b = got.get("state_reader"), want.get("state_reader")
-    if a is not None and b is not None:
+    if a is not None and b is None:
+        found.append("state reader: measured, but the expected values hold none")
+    elif a is not None:
         for name in READER_VALUES:
-            tolerance = TOLERANCE_READER * abs(b[name]) if b[name] is not None else 0.0
+            if name == "off_road_brier":
+                tolerance = TOLERANCE_BRIER
+            else:
+                tolerance = TOLERANCE_READER * abs(b[name]) if b[name] is not None else 0.0
             compare(f"state reader {name}", a[name], b[name], tolerance)
+        for name in KEPT_VALUES:
+            compare(f"state reader {name}", a[name], b[name], TOLERANCE_KEPT)
         for name in ("still_passed", "shuffled_passed"):
             if a[name] != b[name]:
                 found.append(f"state reader {name}: {a[name]} differs from the expected value")
@@ -104,6 +118,7 @@ def _state_reader(out: Path, summary: Path) -> dict | None:
     except ImportError:
         print("PyTorch is not installed, the state reader is left out")
         return None
+    shutil.rmtree(out / "state-reader", ignore_errors=True)  # a run of an earlier call
     task = state_reader.ReaderTask(
         load_split(out, "train", summary),
         load_split(out, "val", summary),
@@ -129,6 +144,9 @@ def _state_reader(out: Path, summary: Path) -> dict | None:
         "off_road_brier": found["off_road"]["brier"],
         "still_passed": found["probes"]["still"]["passed"],
         "shuffled_passed": found["probes"]["shuffled"]["passed"],
+        "still_kept_information": found["probes"]["still"]["kept_information"],
+        "shuffled_kept_information": found["probes"]["shuffled"]["kept_information"],
+        "torch": torch.__version__,
     }
 
 
@@ -178,6 +196,7 @@ def _run(out: Path, episodes: int, expected: Path, write_expected: bool) -> int:
         )
     reader = _state_reader(out, summary)
     if reader is not None:
+        measured["torch"] = reader.pop("torch")
         measured["state_reader"] = reader
         print(
             f"state reader: speed MAE {reader['speed_mae']:.3f} m/s (baseline "
@@ -212,6 +231,11 @@ def _compare(measured: dict, expected: Path) -> int:
             "after a deliberate change write them anew with --write-expected"
         )
         return 1
+    if "torch" in measured and stored.get("torch") not in (None, measured["torch"]):
+        print(
+            f"note: the expected values were written with PyTorch {stored['torch']}, "
+            f"this run uses {measured['torch']}"
+        )
     found = _differences(measured, stored)
     for line in found:
         print(line)
