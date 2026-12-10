@@ -90,6 +90,8 @@ def write_run_record(
     metrics: dict,
     data_manifest_sha256: str | None,
     started_at: float,
+    *,
+    environment: dict | None = None,
 ) -> Path:
     """Writes a run record into ``out_dir`` and returns its path.
 
@@ -100,6 +102,8 @@ def write_run_record(
     name is ``<kind>-<UTC timestamp>-<commit7>.json``. An existing file is
     never overwritten. ``kind`` consists of lower-case letters, digits and
     single hyphens. Numbers that are not finite are written as text.
+    ``environment`` names what else the numbers depend on, such as the version
+    of a library or the device a model ran on; it is left out when not given.
     """
     if not _KIND.fullmatch(kind):
         raise ValueError(f"kind must look like 'baseline-copy-last-frame', got {kind!r}")
@@ -120,6 +124,8 @@ def write_run_record(
         "metrics": _strict(metrics),
         "data_manifest_sha256": data_manifest_sha256,
     }
+    if environment is not None:
+        record["environment"] = _strict(environment)
     text = json.dumps(record, indent=2, sort_keys=True, allow_nan=False) + "\n"
     stamp = datetime.fromtimestamp(now, UTC).strftime("%Y%m%dT%H%M%SZ")
     stem = f"{kind}-{stamp}-{commit[:7] if commit else 'nogit'}"

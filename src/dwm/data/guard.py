@@ -445,6 +445,21 @@ def run_guard(
     return GuardReport(ok=not findings, findings=findings, summary=summary, notes=notes)
 
 
+def not_covered(summary_path: Path, split: str, manifest_path: Path) -> str | None:
+    """Why a guard summary does not cover a part, or ``None`` if it does.
+
+    It covers the part when the guard passed and the summary names the
+    checksum of exactly this manifest.
+    """
+    summary = json.loads(Path(summary_path).read_text(encoding="utf-8"))
+    if summary.get("ok") is not True:
+        return f"the guard did not pass on the data described by {summary_path}"
+    described = summary.get("splits", {}).get(split, {}).get("manifest_sha256")
+    if described != build.file_sha256(manifest_path):
+        return f"{Path(manifest_path).parent} is not the data that {summary_path} describes"
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check a built dataset.")
     parser.add_argument("--data", required=True, type=Path, help="dataset folder")

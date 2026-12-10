@@ -26,6 +26,12 @@ def test_record_carries_all_fields(tmp_path):
     assert r["duration_s"] >= 2.0 and r["data_manifest_sha256"] == "ab" * 32
 
 
+def test_a_record_may_name_its_environment(tmp_path):
+    env = {"torch": "2.13.0", "device_name": "cpu"}
+    p = write_run_record(tmp_path, "unit-test", {}, None, {}, None, time.time(), environment=env)
+    assert read_run_record(p)["environment"] == env
+
+
 def test_second_record_in_the_same_second_does_not_overwrite(tmp_path):
     t = time.time()
     a = write_run_record(tmp_path, "unit-test", {"n": 1}, 0, {}, None, t)

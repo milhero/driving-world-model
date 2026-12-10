@@ -41,7 +41,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 import sys
 import time
 from collections.abc import Callable
@@ -50,7 +49,7 @@ from pathlib import Path
 import numpy as np
 
 from dwm.bench.metrics import psnr_per_image
-from dwm.data import build, splits
+from dwm.data import build, guard, splits
 from dwm.runs import write_run_record
 
 DEFAULT_HORIZONS = (1, 2, 5, 10, 20, 50)
@@ -185,17 +184,6 @@ def mean_frame(
     return _score(data_dir, split, horizons, lambda before: np.broadcast_to(image, before.shape))
 
 
-def _passed_by_guard(summary_path: Path, split: str, manifest_path: Path) -> str | None:
-    """Why the guard summary does not cover this part, or ``None`` if it does."""
-    summary = json.loads(Path(summary_path).read_text(encoding="utf-8"))
-    if summary.get("ok") is not True:
-        return f"the guard did not pass on the data described by {summary_path}"
-    described = summary.get("splits", {}).get(split, {}).get("manifest_sha256")
-    if described != build.file_sha256(manifest_path):
-        return f"{manifest_path.parent} is not the data that {summary_path} describes"
-    return None
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="A baseline without a model on one split.")
     parser.add_argument("--data", required=True, type=Path, help="dataset folder")
@@ -213,7 +201,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.baseline == "mean-frame":
         needed.append((TRAIN_SPLIT, args.data / TRAIN_SPLIT / build.MANIFEST))
     for split, path in needed:
-        refusal = _passed_by_guard(args.summary, split, path)
+        refusal = guard.not_covered(args.summary, split, path)
         if refusal is not None:
             print(refusal, file=sys.stderr)
             return 1
