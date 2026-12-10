@@ -341,7 +341,10 @@ def test_a_probe_passes_when_the_speed_is_no_longer_read():
 # The commands
 
 
-def test_train_and_measure_write_records_on_the_tiny_dataset(tiny_dataset, guard_summary, tmp_path):
+def test_train_and_measure_write_records_on_the_tiny_dataset(
+    tiny_dataset, guard_summary, tmp_path, monkeypatch
+):
+    monkeypatch.setattr("dwm.runs.Path.home", lambda: tmp_path)  # records show it as ~
     common = ["--data", str(tiny_dataset), "--summary", str(guard_summary)]
     small = ["--width", "8", "--hidden", "8", "--batch", "4", "--steps", "6"]
     runs, records = tmp_path / "runs", tmp_path / "records"
@@ -365,6 +368,8 @@ def test_train_and_measure_write_records_on_the_tiny_dataset(tiny_dataset, guard
         assert probe["passed_information"] == sr.information_passed(probe["kept_information"])
         assert probe["passed"] == sr.probe_passed(probe["speed_mae"], probe["baseline_speed_mae"])
     assert metrics["checkpoint_sha256"]
+    assert read_run_record(measured)["config"]["run_dir"] == "~/runs/state-reader-seed3"
+    assert metrics["checkpoint"] == "~/runs/state-reader-seed3/checkpoint.pt"
     # 4 episodes of 13 frames: windows end at frames 3 to 12
     assert metrics["n_windows"] == 4 * 10
 

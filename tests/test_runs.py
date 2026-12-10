@@ -96,3 +96,12 @@ def test_code_outside_of_a_checkout_records_no_commit(tmp_path, monkeypatch):
     p = write_run_record(tmp_path / "out", "unit-test", {}, None, {}, None, time.time())
     r = read_run_record(p)
     assert r["git_commit"] is None and r["git_dirty"] is None and "nogit" in p.name
+
+
+def test_a_path_below_the_home_folder_is_shown_without_it(tmp_path):
+    from dwm.runs import shown_path
+
+    home = tmp_path / "home" / "someone"
+    assert shown_path(home / "data" / "runs" / "a", home=home) == "~/data/runs/a"
+    assert shown_path(home, home=home) == "~"
+    assert shown_path(tmp_path / "elsewhere", home=home) == str(tmp_path / "elsewhere")

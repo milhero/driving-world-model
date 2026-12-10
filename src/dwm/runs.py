@@ -82,6 +82,21 @@ def _strict(value):
     return value
 
 
+def shown_path(path: Path | str, home: Path | None = None) -> str:
+    """``path`` as a record names it: below the home folder as ``~/...``.
+
+    Records are published, and the home folder carries the name of the person
+    whose machine ran the work.
+    """
+    path = Path(path)
+    home = Path.home() if home is None else Path(home)
+    try:
+        inside = path.relative_to(home)
+    except ValueError:
+        return str(path)
+    return f"~/{inside.as_posix()}" if inside.parts else "~"
+
+
 def write_run_record(
     out_dir: Path,
     kind: str,

@@ -11,7 +11,7 @@ torch = pytest.importorskip("torch")
 
 from dwm.learn import loop  # noqa: E402
 from dwm.learn.loop import LoopConfig, ResumeMismatchError, learning_rate, train  # noqa: E402
-from dwm.runs import read_run_record  # noqa: E402
+from dwm.runs import read_run_record, shown_path  # noqa: E402
 
 
 class Toy:
@@ -147,6 +147,14 @@ def test_a_finished_run_is_not_run_again(tmp_path):
         train(Toy(), config(), tmp_path / "run", tmp_path / "rec")
 
 
+def test_a_record_does_not_name_the_home_folder(tmp_path, monkeypatch):
+    monkeypatch.setattr("dwm.runs.Path.home", lambda: tmp_path)
+    result = train(Toy(), config(), tmp_path / "run", tmp_path / "rec")
+    record = read_run_record(result.record)
+    assert record["config"]["run_dir"] == "~/run"
+    assert record["metrics"]["checkpoint"] == "~/run/checkpoint.pt"
+
+
 def test_the_run_record_holds_everything_to_trace_the_run(tmp_path):
     result = train(Toy(), config(eval_every=6), tmp_path / "run", tmp_path / "rec")
     record = read_run_record(result.record)
@@ -166,7 +174,7 @@ def test_the_run_record_holds_everything_to_trace_the_run(tmp_path):
     assert "value" in metrics["evaluations"][-1]
     from dwm.data.build import file_sha256
 
-    assert metrics["checkpoint"] == str(result.checkpoint)
+    assert metrics["checkpoint"] == shown_path(result.checkpoint)
     assert metrics["checkpoint_sha256"] == file_sha256(result.checkpoint)
 
 

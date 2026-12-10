@@ -62,7 +62,7 @@ import torch
 
 from dwm.data.build import file_sha256
 from dwm.learn.data import batch_rng
-from dwm.runs import write_run_record
+from dwm.runs import shown_path, write_run_record
 
 CHECKPOINT = "checkpoint.pt"
 FORMAT = 1
@@ -456,7 +456,7 @@ def _record(task, config, device, deadline, run_dir, record_dir, started, status
         "steps_per_second": done / session_seconds if done > 0 and session_seconds > 0 else None,
         "history": progress["history"],
         "evaluations": progress["evaluations"],
-        "checkpoint": str(path) if saved_step is not None else None,
+        "checkpoint": shown_path(path) if saved_step is not None else None,
         "checkpoint_sha256": file_sha256(path) if saved_step is not None else None,
     }
     if error is not None:
@@ -469,7 +469,7 @@ def _record(task, config, device, deadline, run_dir, record_dir, started, status
         "task": task.describe(),
         "device": str(device),
         "deadline_utc": when,
-        "run_dir": str(run_dir),
+        "run_dir": shown_path(run_dir),
     }
     return write_run_record(
         record_dir, task.kind, run_config, config.seed, metrics, task.data_manifest_sha256,

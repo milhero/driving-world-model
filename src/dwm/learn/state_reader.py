@@ -67,7 +67,7 @@ from dwm.data.build import file_sha256
 from dwm.learn import gpu
 from dwm.learn.data import SplitData, load_split
 from dwm.learn.loop import CHECKPOINT, LoopConfig, train
-from dwm.runs import write_run_record
+from dwm.runs import shown_path, write_run_record
 from dwm.sim.config import CameraParams, SimConfig
 
 STACK = 4  # frames the reader sees
@@ -536,14 +536,14 @@ def _measure(args, parser) -> int:
     with _claim(device, deadline):
         metrics = measure(model.to(device), val, device, loop["seed"])
     metrics.update(
-        checkpoint=str(path),
+        checkpoint=shown_path(path),
         checkpoint_sha256=file_sha256(path),
         checkpoint_step=int(saved["step"]),
         steps=loop["steps"],
     )
     record = write_run_record(
         args.records, "measure-state-reader",
-        {"run_dir": str(args.run), "device": str(device), "reader": described["reader"]},
+        {"run_dir": shown_path(args.run), "device": str(device), "reader": described["reader"]},
         loop["seed"], metrics, val.manifest_sha256, started,
     )
     probes = metrics["probes"]
