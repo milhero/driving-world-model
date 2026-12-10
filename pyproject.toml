@@ -15,6 +15,7 @@ dependencies = ["numpy"]
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff"]
+train = ["torch>=2.13"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

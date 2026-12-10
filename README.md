@@ -32,6 +32,8 @@ extends the first. No model yet.
 - `src/dwm/sim/`: the simulator, the ground truth of the project.
 - `src/dwm/data/`: data-collection drivers, splits, dataset builder and guard.
 - `src/dwm/bench/`: metrics and baselines of the test bench.
+- `src/dwm/learn/`: training data in memory, the shared training loop and the
+  check before a run takes the GPU.
 - `web/sim/`: the simulator in TypeScript, for the browser. Python is the
   reference; the port is tested against the rollouts in `tests/golden/`.
 
@@ -44,6 +46,16 @@ python -m venv .venv
 .venv/bin/pip install -e ".[dev]"      # Windows: .venv\Scripts\pip
 pytest -q
 ruff check .
+```
+
+Training needs PyTorch, which is the optional group `train`. Install the build
+that fits the machine first: the CPU build for the checks, the CUDA build for
+training on a GPU. Without PyTorch the tests of the training loop are skipped.
+No test uses a GPU.
+
+```
+.venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu     # or /whl/cu130
+.venv/bin/pip install -e ".[dev,train]"
 ```
 
 The browser port needs Node 22.12 or newer.
