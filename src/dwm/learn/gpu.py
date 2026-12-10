@@ -234,7 +234,7 @@ def claim(
         yield
 
 
-def _aware_time(text: str) -> datetime:
+def aware_time(text: str) -> datetime:
     when = datetime.fromisoformat(text)
     if when.tzinfo is None:
         raise argparse.ArgumentTypeError(f"{text!r} has no time zone, such as +01:00")
@@ -243,7 +243,7 @@ def _aware_time(text: str) -> datetime:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="May a training take the GPU now?")
-    parser.add_argument("--until", required=True, type=_aware_time, help="ISO time with zone")
+    parser.add_argument("--until", required=True, type=aware_time, help="ISO time with zone")
     parser.add_argument("--min-minutes", type=float, default=MIN_SECONDS / 60)
     args = parser.parse_args(argv)
     try:
