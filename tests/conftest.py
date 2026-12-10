@@ -1,10 +1,15 @@
 import json
+import os
 import shutil
 
-import numpy as np
-import pytest
+# Tests never touch a GPU, not even through a test that starts a real training. Set
+# before anything can import torch.
+os.environ["CUDA_VISIBLE_DEVICES"] = ""
 
-from dwm.data import build, splits
+import numpy as np  # noqa: E402
+import pytest  # noqa: E402
+
+from dwm.data import build, splits  # noqa: E402
 
 
 def shrink_dataset(patch: pytest.MonkeyPatch) -> None:
