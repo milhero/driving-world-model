@@ -49,7 +49,7 @@ except ImportError:  # Windows
     fcntl = None
     import msvcrt
 
-IDLE_MEMORY_MIB = 1024.0  # memory in use by the host's desktop counts as well
+IDLE_MEMORY_MIB = 1024.0  # default, with room above an idle card; see the module
 BUSY_UTILIZATION_PCT = 20.0
 MIN_SECONDS = 600.0
 DEFAULT_LOCK = Path.home() / ".cache" / "dwm" / "gpu.lock"
